@@ -51,7 +51,7 @@ import * as engineLive from "./engineLive.js";
 import * as positionBook from "./positionBook.js";
 import * as dBudget from "./dBudget.js";
 import { applyTick as recordBar, configure as configureCandles } from "./candleService.js";
-import { configure as configureBridge } from "./bridge.js";
+import { configure as configureBridge, filterEntities } from "./bridge.js";
 import * as massiveFeed from "./massiveFeed.js";
 import * as standby from "./feedStandby.js";
 import * as tradeConditions from "./tradeConditions.js";
@@ -499,6 +499,11 @@ async function applyEngineSwitches() {
   // every verdict, so deploying it changes nothing until the switchboard says so.
   engineLive.setModes(switches);
 
+  // COMPARISON ONLY - a second read of the same four rows, straight from Cloud SQL.
+  // Fire-and-forget on purpose: it runs after every decision for this sync has been
+  // made, and can never delay, block or interrupt the sync or the tick path.
+  compareSwitchboardFromPostgres(switches);
+
   const key = attached.slice().sort().join(",");
   if (key !== engineAttached) {
     engineAttached = key;
@@ -532,6 +537,62 @@ async function applyEngineSwitches() {
     await engineShadow.primeSymbols([...symbolPositions.keys(), "SPY"]);
   } catch (err) {
     console.error(`[engine] candle seed: ${err.message}`);
+  }
+}
+
+
+// ------------------------------------------------------------
+// SWITCHBOARD CROSS-CHECK - PostgreSQL vs Base44, comparison only
+//
+// The engine acts ONLY on the getEngineSwitches answer above. This reads the same
+// four rows a second time, straight from Cloud SQL through the worker own bridge,
+// and compares system, engine and mode for ANEW, B, C and D. It decides nothing,
+// writes nothing, and a failed read changes nothing.
+//
+// A missing row on either side counts as base44/off - the same default the engine
+// itself applies - so both sides are compared on equal terms.
+// ------------------------------------------------------------
+
+const COMPARE_SYSTEMS = ["ANEW", "B", "C", "D"];
+
+function normalizeSwitchRows(rows) {
+  const out = {};
+  for (const system of COMPARE_SYSTEMS) {
+    const row = (Array.isArray(rows) ? rows : []).find(
+      (r) => String((r && r.system) || "").toUpperCase() === system
+    );
+    out[system] = {
+      engine: row && row.engine ? String(row.engine) : "base44",
+      mode: row && row.mode ? String(row.mode) : "off",
+    };
+  }
+  return out;
+}
+
+async function compareSwitchboardFromPostgres(base44Switches) {
+  try {
+    const rows = await filterEntities({ entity_name: "EngineSwitch", query: {}, limit: 50 });
+    const pg = normalizeSwitchRows(rows);
+    const ba = normalizeSwitchRows(base44Switches);
+    const diffs = [];
+    for (const system of COMPARE_SYSTEMS) {
+      for (const field of ["engine", "mode"]) {
+        if (ba[system][field] !== pg[system][field]) {
+          diffs.push(`${system} ${field}: base44=${ba[system][field]} pg=${pg[system][field]}`);
+        }
+      }
+    }
+    if (diffs.length) {
+      console.log(`[switchcompare] DIFF ${diffs.length}: ${diffs.join("; ")}`);
+    } else {
+      console.log(
+        `[switchcompare] match: ${COMPARE_SYSTEMS.map((s) => `${s}=${ba[s].engine}/${ba[s].mode}`).join(" ")}`
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[switchcompare] PostgreSQL read failed (${err.message}) - comparison skipped, switchboard unchanged`
+    );
   }
 }
 
