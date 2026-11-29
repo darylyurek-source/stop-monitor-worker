@@ -11,7 +11,7 @@
 
 import { decideTick, SESSION_CLOSE_MINUTE, etMinuteOfDay } from "./tickDecisionCore.js";
 import { assessProtectiveTrigger } from "./protectiveTrigger.js";
-import { r2, unrealized, press1Threshold, systemStop, protectivePolicy, partialProfitPolicy, systemCloseMinute } from "./tickRules.js";
+import { r2, unrealized, press1Threshold, systemStop, protectivePolicy, partialProfitPolicy, systemCloseMinute, trailGivebackFor } from "./tickRules.js";
 
 const results = [];
 function check(name, actual, expected) {
@@ -102,20 +102,20 @@ function pos(over) {
 }
 
 // --- 3. the session close, on each account's own minute -----------------------
-// From the 2026-11-19 session A, B, C and D all close at 15:00 ET and record
-// close_1500 (the owner's trading-hours change); SESSION_CLOSE_MINUTE stays the shared
-// 16:00 fallback for an account with no row of its own.
-check("close: every account's session end is 15:00 ET", [systemCloseMinute("B"), systemCloseMinute("C"), systemCloseMinute("ANEW"), systemCloseMinute("D")], [900, 900, 900, 900]);
+// From the 2026-11-25 session A, B and C close at 15:30 ET and record close_1530;
+// D closes at the official 16:00 ET from 2026-11-27 and records close_1600.
+// SESSION_CLOSE_MINUTE stays the shared 16:00 fallback for an account with no row of its own.
+check("close: session end is 15:30 ET, D the official 16:00", [systemCloseMinute("B"), systemCloseMinute("C"), systemCloseMinute("ANEW"), systemCloseMinute("D")], [930, 930, 930, 960]);
 check("close: 2026-10-29 19:30Z is 15:30 EDT", etMinuteOfDay("2026-10-29T19:30:00Z"), 930);
 {
   const atMark = decideTick({
-    system: "B", position: pos({}), price: 51, nowIso: "2026-10-29T19:00:00Z", vectorScore: 5,
+    system: "B", position: pos({}), price: 51, nowIso: "2026-10-29T19:30:00Z", vectorScore: 5,
   });
-  check("close: an open position closes at 15:00 ET", atMark.exit_reason, "close_1500");
+  check("close: an open position closes at 15:30 ET", atMark.exit_reason, "close_1530");
   const before = decideTick({
-    system: "B", position: pos({}), price: 51, nowIso: "2026-10-29T18:59:00Z", vectorScore: 5,
+    system: "B", position: pos({}), price: 51, nowIso: "2026-10-29T19:29:00Z", vectorScore: 5,
   });
-  check("close: not before 15:00 ET", before.action !== "exit", true);
+  check("close: not before 15:30 ET", before.action !== "exit", true);
 }
 
 // --- 4. the press ladder ------------------------------------------------------
@@ -129,12 +129,18 @@ check("close: 2026-10-29 19:30Z is 15:30 EDT", etMinuteOfDay("2026-10-29T19:30:0
 
   const p2 = decideTick({ system: "B", position: pos({ pressed_1r: true }), price: 50 + 400 / 400 + 0.01, nowIso: "2026-10-30T14:00:00Z", vectorScore: 5 });
   check("press: Press 2 at +$400", p2.press_level, "2R");
+  // DEFERRED FAILURE (Stage 1, owner's Option A): the original share-price percentage trail
+  // check, preserved exactly as written. No live account runs that trail, so this is NOT working
+  // live functionality; it is expected to fail until the shared configurable engine decides it.
   check("press: Press 2 activates the price trail", p2.patch.price_trail_active, true);
+  check("press: B's $100 trail arms at +$400 in prior_patches",
+    (p2.prior_patches || []).some((p) => p.price_trail_active === true), true);
+  check("press: Press 2 itself arms no trail", p2.patch.price_trail_active ?? null, null);
 
   // Press 3 is +$1,100 from 2026-11-18, above the +$900 upside grid, so the grid is handed
   // in already standing at +$1,100 and the press is the next rule to act.
   const gridAt1100 = { profit_grid_active: true, last_profit_level: 1100, next_up_profit_level: 1200, next_down_profit_level: 1000 };
-  const p3 = decideTick({ system: "B", position: pos({ pressed_1r: true, pressed_2r: true, ...gridAt1100 }), price: 50 + 1100 / 400 + 0.01, nowIso: "2026-10-30T14:00:00Z", vectorScore: 5 });
+  const p3 = decideTick({ system: "B", position: pos({ pressed_1r: true, pressed_2r: true, partial_profit_taken: true, ...gridAt1100 }), price: 50 + 1100 / 400 + 0.01, nowIso: "2026-10-30T14:00:00Z", vectorScore: 5 });
   check("press: Press 3 at +$1,100", p3.press_level, "3R");
   const noRepress = decideTick({ system: "B", position: pos({ pressed_1r: true, pressed_2r: true, pressed_3r: true }), price: 50 + 900 / 400, nowIso: "2026-10-30T14:00:00Z", vectorScore: 5 });
   check("press: a completed ladder never presses again", noRepress.action !== "press", true);
@@ -154,12 +160,27 @@ check("close: 2026-10-29 19:30Z is 15:30 EDT", etMinuteOfDay("2026-10-29T19:30:0
   const justAbove = decideTick({ system: "B", position: pos({}), price: 50 - 1199 / 400, nowIso: "2026-10-30T14:00:00Z", vectorScore: 5 });
   check("stop: just above the stop holds", justAbove.action, "hold");
 
+  // DEFERRED FAILURE (Stage 1, owner's Option A): the original share-price percentage trail
+  // check below is preserved exactly as written. No live account runs that trail, so this is NOT
+  // working live functionality; it is expected to fail until the shared configurable engine decides it.
   // Trail: active, extreme 60 on a long at 1.75% once peak is below +$900.
   const trail = decideTick({
     system: "B", position: pos({ price_trail_active: true, price_trail_extreme: 60, peak_pl: 500 }),
     price: 60 * (1 - 0.0175), nowIso: "2026-10-30T15:00:00Z", vectorScore: 5,
   });
   check("trail: breach closes", trail.exit_reason, "price_trail_stop");
+
+  // Trail: B gives back $100. An extreme of 60 on a long from 50 with 400 shares is a peak
+  // of +$4,000, so the giveback closes at +$3,900, a price of 59.75. The peak and the extreme
+  // must agree, and the quarter is already taken so no partial sale can act first.
+  const trailGiveback = trailGivebackFor("B");
+  check("trail: B's giveback is $100", trailGiveback, 100);
+  const trailPeak = r2((60 - 50) * 400);
+  const trail100 = decideTick({
+    system: "B", position: pos({ price_trail_active: true, price_trail_extreme: 60, peak_pl: trailPeak, partial_profit_taken: true }),
+    price: 60 - trailGiveback / 400, nowIso: "2026-10-30T15:00:00Z", vectorScore: 5,
+  });
+  check("trail: the $100 giveback closes at the breach", trail100.exit_reason, "price_trail_stop");
 
   // Vector exit at a crossed loss checkpoint.
   const vec = decideTick({ system: "B", position: pos({}), price: 50 - 150 / 400, nowIso: "2026-10-30T14:00:00Z", vectorScore: 70 });

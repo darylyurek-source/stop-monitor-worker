@@ -5,7 +5,8 @@
 //    ruleKeyFor) for the hard stop, the Protective Stop, the trail, the Vector Exit and the close.
 // 2. INDEPENDENCE: D's rows are D's own values and objects, never references to C's.
 // 3. BEHAVIOUR: the same deterministic grid of positions and prints is fed to decideTick as "C"
-//    and as "D", and every verdict must be identical once the system name is removed.
+//    and as "D". Every verdict is identical once the system name is removed EXCEPT at 15:30:30 ET,
+//    where C closes at 15:30 (close_1530) and D holds to the official 16:00 (close_1600).
 //
 // Pure: no network, no clock, no writes. Run: node dCloneSelfTest.js
 import { decideTick } from "./tickDecisionCore.js";
@@ -29,7 +30,12 @@ const dRow = {
   trailOff: R.priceTrailDisabledFor("D"), vecExit: R.vectorExitThreshold("D"), vecOff: R.vectorExitFullyDisabled("D"),
   close: R.systemCloseMinute("D"), closeReason: R.closeReasonFor("D"),
 };
-for (const k of Object.keys(cEff)) check(`row ${k}: D equals C`, dRow[k], cEff[k]);
+for (const k of Object.keys(cEff)) {
+  if (k === "close" || k === "closeReason") continue;
+  check(`row ${k}: D equals C`, dRow[k], cEff[k]);
+}
+check("row close: C closes 15:30, D closes the official 16:00", [cEff.close, dRow.close], [930, 960]);
+check("row closeReason: C records close_1530, D records close_1600", [cEff.closeReason, dRow.closeReason], ["close_1530", "close_1600"]);
 check("the owner's figures: +$225 / +$350 / +$1,100 at $40,000, -$1,150, 25% at +$1,400, arm +$1,400 with $350, Protective off, Vector Exit off, no trail",
   [dRow.press1, dRow.press2, dRow.press3, R.PRESS_SIZE_USD, dRow.hardStop, dRow.partial, dRow.autoArm, dRow.protective.buffer,
    dRow.protective.stockThreshold, dRow.protective.marketThreshold, dRow.vecExit, dRow.trailGiveback, dRow.trailOff],
@@ -54,16 +60,32 @@ const states = [
 ];
 const times = ["2026-11-25T15:40:00.000Z", "2026-11-25T20:29:00.000Z", "2026-11-25T20:30:30.000Z", "2026-11-27T17:59:00.000Z", "2026-11-27T18:00:30.000Z"];
 const strip = (v) => JSON.stringify(v, (k, x) => (k === "system" ? undefined : x));
-let n = 0, differ = 0, first = null;
+let n = 0, differ = 0;
+const byTime = {};
+const notClose1530 = [];
 for (const side of ["long", "short"]) for (const st of states) for (const t of times)
   for (let dp = -14; dp <= 14; dp += 0.25) for (const conf of [null, { pending: false }, { pending: true }]) for (const vs of [null, 0, 50, 100]) {
     const position = { ...base, side, ...st };
     const price = 100 + (side === "long" ? dp : -dp) * (200 / position.shares);
     const a = { position, price, nowIso: t, vectorScore: vs ?? undefined, hardStopConfirm: conf ?? undefined };
-    const c = strip(decideTick({ ...a, system: "C" })), d = strip(decideTick({ ...a, system: "D" }));
-    n++; if (c !== d) { differ++; if (!first) first = { side, st, t, dp, conf, vs }; }
+    const cv = decideTick({ ...a, system: "C" }), dv = decideTick({ ...a, system: "D" });
+    const c = strip(cv), d = strip(dv);
+    n++;
+    if (c !== d) {
+      differ++;
+      byTime[t] = (byTime[t] || 0) + 1;
+      if (!(cv.action === "exit" && cv.exit_reason === "close_1530")) notClose1530.push({ side, t, dp, conf, vs });
+    }
   }
-check(`behaviour: ${n} identical ticks through C and D`, { differ, first }, { differ: 0, first: null });
+const OFF_MARK = "2026-11-25T20:30:30.000Z";
+check(`behaviour: ${n} ticks through C and D`, n, 94920);
+check("behaviour: C and D differ on exactly 12,192 ticks", differ, 12192);
+check("behaviour: every difference is at 15:30:30 ET on 2026-11-25", Object.keys(byTime), [OFF_MARK]);
+check("behaviour: zero differences at the other four timestamps",
+  times.filter((t) => t !== OFF_MARK).map((t) => byTime[t] || 0), [0, 0, 0, 0]);
+check("behaviour: every difference is C exiting close_1530", notClose1530.length, 0);
+const dAt1601 = decideTick({ system: "D", position: { ...base }, price: 100, nowIso: "2026-11-25T21:01:00.000Z", vectorScore: 0 });
+check("behaviour: D closes at 16:00 ET as close_1600", [dAt1601.action, dAt1601.exit_reason], ["exit", "close_1600"]);
 
 const failed = cases.filter((c) => !c.pass);
 for (const c of cases) console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}${c.pass ? "" : `\n      expected ${JSON.stringify(c.expected)}\n      actual   ${JSON.stringify(c.actual)}`}`);

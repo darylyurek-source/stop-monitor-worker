@@ -49,7 +49,7 @@ check("C and C_LEGACY give back $350, thresholds 101/101", [
 check("C still has no trail of either kind", [
   trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), priceTrailDisabledFor("C"), priceTrailDisabledFor("C_LEGACY"),
 ], [null, null, true, true]);
-check("C keeps its hard stop and its 15:00 close", [systemStop("C"), systemCloseMinute("C")], [-1150, 900]);
+check("C keeps its hard stop and its 15:30 close", [systemStop("C"), systemCloseMinute("C")], [-1150, 930]);
 check("A keeps its own +$850 sale, +$1,000 arm and $250 giveback", [
   partialProfitPolicy("ANEW"), autoArmPolicy("ANEW"), protectivePolicy("ANEW").buffer,
 ], [{ threshold: 850, fraction: 0.25 }, 1000, 250]);
