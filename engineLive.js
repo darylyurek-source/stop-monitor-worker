@@ -2,7 +2,7 @@
 //
 // This is the file that makes the Render engine an EXECUTOR rather than an observer.
 // It takes a verdict from the portable engine and persists it through the worker's
-// guarded position write, so a stop, a press, a partial sale, an exit or a grid step
+// guarded position write, so a stop, a press, a partial sale or an exit
 // is decided AND recorded without a Base44 function in the path.
 //
 // TWO INDEPENDENT GATES, both required, both written down in the switchboard:
@@ -17,11 +17,11 @@
 // with `engine: base44` is the observation run and writes nothing.
 //
 // WHAT IT DOES NOT DO, deliberately:
-//   • hold verdicts are not written. A hold's patch is display-only (current price,
-//     current P&L, peak) and Base44's manager workflows keep those fresh — writing
-//     them once per tick would add a database round trip per price for no decision.
-//   • a verdict that needs a Vector the worker could not build (needs_vector) is
-//     never guessed. It is logged as a data gap and nothing is written.
+//   • a hold's DISPLAY marks (current price, current P&L) are not written on every tick.
+//     No rule reads either of them — the next tick recomputes the P&L from the live
+//     price — so they ride a five-second cadence per position. A hold's TRADING STATE
+//     is never throttled: the arming write, the two ratchets and peak_pl are written on
+//     the print that changes them.
 //   • no rule, threshold, size, fee or exit level is computed here. Everything comes
 //     from the verdict; this module only persists it.
 
@@ -29,16 +29,17 @@ import {
   apply as applyToBook,
   reloadOne,
   tableFor,
+  get as getBookPosition,
 } from "./positionBook.js";
 
 // Verdicts that change position state and must be persisted.
-const WRITE_ACTIONS = new Set(["exit", "press", "partial", "grid"]);
+const WRITE_ACTIONS = new Set(["exit", "press", "partial"]);
 
 let switches = new Map(); // system -> { engine, mode }
 
 // SYSTEM-WIDE EMERGENCY (Base44's switchboard answer, carried on getEngineSwitches).
-// While an episode is in force this writer refuses EVERY verdict — press, partial, grid
-// step, exit, even a display mark — because the tape is the thing that has failed and
+// While an episode is in force this writer refuses EVERY verdict — press, partial, exit,
+// even a display mark — because the tape is the thing that has failed and
 // Base44's emergency liquidator closes the book at an independently verified price.
 // Absent or unreadable means active: false: a switchboard hiccup must never stop the
 // engine from managing a position.
@@ -66,6 +67,59 @@ export function emergencyActive() {
 const MARK_INTERVAL_MS = 5000;
 const lastMark = new Map(); // "SYSTEM:id" -> ms of last mark write
 
+// THE FIELDS A DECISION READS, and the ones it does not. current_price and current_pl are
+// display only: no rule in tickDecisionCore reads either, because the next tick recomputes
+// the P&L from the live price. peak_pl is NOT display — the $100 trail's arm test and its
+// protected floor are both measured from it (peakTotalForTrail), and the protective giveback
+// is measured against the high-water it ratchets. A peak left behind by a display throttle is
+// therefore a giveback the engine cannot see: a spike that retreats inside the five seconds
+// would arm nothing and protect nothing, and the fifteen-second book resync would overwrite
+// the in-memory peak with the stale stored one.
+//
+// Each field carries how it is allowed to move. peak_pl is a HIGH-WATER MARK: only a print
+// that raises it is written, never one that would lower it.
+const TRADING_STATE_FIELDS = { peak_pl: "raise" };
+
+// The trading-critical part of a hold patch: the fields whose value has actually moved.
+// Measured against the book, which already holds every write that landed, so a print that
+// does not raise the peak writes nothing.
+function criticalStateOf(pos, patch) {
+  if (!patch || typeof patch !== "object") return null;
+  const out = {};
+  for (const [field, rule] of Object.entries(TRADING_STATE_FIELDS)) {
+    if (patch[field] === undefined) continue;
+    const next = Number(patch[field]);
+    if (!Number.isFinite(next)) continue;
+    if (pos) {
+      const stored = Number(pos[field]);
+      if (rule === "raise" && Number.isFinite(stored) && next <= stored) continue;
+    }
+    out[field] = patch[field];
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// WHAT A HOLD MUST WRITE, decided in one place so a self-test can pin it without a
+// database. Three independent reasons to write, and the plan carries every one that applies:
+//   statePatches — the arming write and the two ratchets, written the moment they change;
+//   critical     — the trading-critical fields above, written on the print that raises them;
+//   markDue      — the display marks, written at most once per MARK_INTERVAL_MS per position.
+// bookPosition is the row the patch is measured against: production passes nothing and the
+// book is read, a test passes its own so no bridge is needed.
+export function planHold(ref, verdict, nowMs, bookPosition) {
+  const pos = bookPosition === undefined ? getBookPosition(ref.system, ref.positionId) : bookPosition;
+  const statePatches = Array.isArray(verdict?.prior_patches) ? verdict.prior_patches.filter(Boolean) : [];
+  const critical = criticalStateOf(pos, verdict?.patch);
+  const key = `${ref.system}:${ref.positionId}`;
+  const markDue = Boolean(verdict?.patch) && nowMs - (lastMark.get(key) || 0) >= MARK_INTERVAL_MS;
+  const patches = [
+    ...(critical ? [critical] : []),
+    ...(markDue ? [verdict.patch] : []),
+    ...statePatches,
+  ];
+  return { key, statePatches, critical, markDue, patches, write: patches.length > 0 };
+}
+
 const stats = {
   writes: 0,
   persisted: 0,
@@ -74,8 +128,8 @@ const stats = {
   holds: 0,
   armings: 0,
   ratchets: 0,
+  peaks: 0,
   marks: 0,
-  needsVector: 0,
   needsBudget: 0,
   halted: 0,
   refused: 0,
@@ -135,16 +189,8 @@ export async function apply(ref, verdict) {
     return { applied: false, reason: "emergency_shutdown" };
   }
 
-  if (verdict.action === "needs_vector") {
-    stats.needsVector += 1;
-    console.error(
-      `[live] ${ref.system} ${ref.positionId}: no Vector available for ${verdict.pending_step || "checkpoint"} — nothing written`
-    );
-    return { applied: false, reason: "needs_vector" };
-  }
-
   // A press whose size the engine could not measure against today's buying power is
-  // never guessed and never written: it is a data gap, exactly like a missing Vector.
+  // never guessed and never written: it is a data gap like any other.
   if (verdict.action === "needs_budget") {
     stats.needsBudget += 1;
     console.error(
@@ -163,26 +209,21 @@ export async function apply(ref, verdict) {
   }
 
   if (!WRITE_ACTIONS.has(verdict.action)) {
-    // A HOLD STILL CARRIES STATE. Its prior_patches hold the arming write, the
-    // protective high-water ratchet and the price-trail extreme ratchet. Every later
-    // tick's protective giveback and trail are measured against those values, so they
-    // are written the moment they change (and land in the book at once). Display marks
-    // (current price, current P&L, peak) ride along, throttled per position, so the
-    // dashboard stays current without a database write on every tick.
-    const statePatches = Array.isArray(verdict.prior_patches) ? verdict.prior_patches.filter(Boolean) : [];
-    const key = `${ref.system}:${ref.positionId}`;
+    // A HOLD STILL CARRIES STATE, and planHold() says which part of it must land now:
+    // the arming write and the two ratchets the moment they change, peak_pl on the print
+    // that raises it, and the display marks on their five-second cadence.
     const now = Date.now();
-    const markDue = verdict.patch && now - (lastMark.get(key) || 0) >= MARK_INTERVAL_MS;
-    if (!statePatches.length && !markDue) {
+    const plan = planHold(ref, verdict, now);
+    if (!plan.write) {
       stats.holds += 1;
       return { applied: false, reason: verdict.action };
     }
-    const patches = [...(markDue ? [verdict.patch] : []), ...statePatches];
     if (verdict.arming_patch) stats.armings += 1;
-    if (statePatches.length) stats.ratchets += 1;
-    const res = await applyToBook(ref.system, ref.positionId, patches);
+    if (plan.critical) stats.peaks += 1;
+    if (plan.statePatches.length) stats.ratchets += 1;
+    const res = await applyToBook(ref.system, ref.positionId, plan.patches);
     if (res.persisted) {
-      if (markDue) { lastMark.set(key, now); stats.marks += 1; }
+      if (plan.markDue) { lastMark.set(plan.key, now); stats.marks += 1; }
       return { applied: true, reason: verdict.arming_patch ? "protective_armed" : "hold_state", fields: res.fields };
     }
     if (res.guardMiss) {

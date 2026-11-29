@@ -171,9 +171,10 @@ check("A sells 25% at +$850 (its own row from 2026-11-25)", [t4.action, t4.event
 // on both accounts: no vector_profit_exit, C's quarter sold, C's automatic arm behind it.
 const t5 = tick("ANEW", pos(), 105, { vectorScore: 70 });
 const t5C = tick("C", pos(), 105, { vectorScore: 70 });
-check("A has no Vector Exit (101, as C's)", [vectorExitThreshold("ANEW"), vectorExitThreshold("C_LEGACY")], [101, 101]);
 check("at +$1,000 A sells its quarter while C waits for +$1,400 (their rows parted on 2026-11-25)", [t5.action, t5.event, t5.sold_shares, t5C.sold_shares ?? null, t5C.event === "partial_profit_exit"], ["partial", "partial_profit_exit", 50, null, false]);
-check("neither account exits on the Vector any more", [t5.event, t5C.event, t5.vector_level ?? null, t5C.vector_level ?? null], ["partial_profit_exit", "vector_profit_activate", null, null]);
+// VECTOR EXIT REMOVED (2026-11-29): C no longer opens the upside grid at +$900, so this
+// +$1,000 print now reaches C's press ladder instead of returning a grid activation.
+check("neither account can exit on the Vector any more, and C reaches its press ladder", [t5.event, t5C.action, t5C.event, t5.vector_level ?? null, t5C.vector_level ?? null], ["partial_profit_exit", "press", "press1", null, null]);
 
 // --- 5b. B'S 25% SALE AT +$1,850 (added 2026-11-10, at the owner's direction) --
 // The same position at +$2,000 sells a quarter of its 200 shares before anything
@@ -204,7 +205,7 @@ check("no Vector score can close B — it answers exactly as C does", [t6.action
 
 // --- 7. DOWNSIDE VECTOR HOLD (score 40) --------------------------------------
 const t7 = tick("B", pos(), 98.5, { vectorScore: 40 });
-check("downside hold records every level", [t7.action, t7.event, t7.patch.checked_loss_levels.length, t7.patch.checked_loss_levels[2]], ["hold", "vector_checkpoint_hold", 3, -300]);
+check("no loss checkpoint is read or written any more", [t7.action, t7.event, t7.patch.checked_loss_levels ?? null, t7.patch.vector_checkpoints ?? null], ["hold", "hold", null, null]);
 
 // --- 8. PROTECTIVE GIVEBACK ---------------------------------------------------
 // high-water $1,300, buffer $250 (B's own row from 2026-11-24) -> protected $1,050; P&L $940 breaches it.
@@ -214,7 +215,7 @@ check("protective giveback exits", [t8.action, t8.event, t8.gross_pl, t8.commiss
 // --- 9. PROTECTIVE HIGH-WATER RATCHET (no breach) -----------------------------
 const t9 = tick("B", pos({ protective_stop_active: true, protective_high_water_pl: 1000 }), 106, { vectorScore: 20 });
 const t9C = tick("C", pos({ protective_stop_active: true, protective_high_water_pl: 1000 }), 106, { vectorScore: 20 });
-check("from 2026-11-25 B sells its quarter at +$850 where C waits for +$1,400 and re-bases its grid", [t9.action, t9.event, t9C.action, t9C.event], ["partial", "partial_profit_exit", "grid", "vector_profit_activate"]);
+check("from 2026-11-25 B sells its quarter at +$850 where C waits for +$1,400 and presses (no grid any more)", [t9.action, t9.event, t9C.action, t9C.event], ["partial", "partial_profit_exit", "press", "press1"]);
 
 // --- 10. PRICE TRAIL (C HAS NONE FROM 2026-11-24; A AND D KEEP THE $100) -------
 // DART C's $100 giveback trail was REMOVED (owner, in force from the 2026-11-24 session): C
@@ -260,9 +261,10 @@ check("the giveback rows: A and B have $100; C, C_LEGACY and D (from 2026-11-26)
 // --- 11. PRESS 3 PRECEDENCE --------------------------------------------------
 // 400 sh at $102.75 -> P&L $1,100, sized $40,000 at that price -> 389 shares.
 // Fees: commission 1.36 + clearing 0.08 + slippage 4.00.
-// Press 3 moved to +$1,100 on 2026-11-18, so it now sits ABOVE the +$900 upside grid:
-// the grid's checkpoint is resolved first, which is why the position is handed in with
-// the grid already standing at +$1,100. The press rule itself is untouched.
+// Press 3 moved to +$1,100 on 2026-11-18. The +$900 upside grid used to be resolved first
+// and could return before this rung; it is REMOVED (2026-11-29), so the ladder is reached on
+// the first eligible print. The position is still handed in carrying old grid state, to pin
+// that stale state can no longer intercept the press.
 const gridAt1100 = { profit_grid_active: true, last_profit_level: 1100, next_up_profit_level: 1200, next_down_profit_level: 1000 };
 const t11 = tick("B", pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, ...gridAt1100 }), 102.75, { vectorScore: 5 });
 const t11C = tick("C", pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, ...gridAt1100 }), 102.75, { vectorScore: 5 });
@@ -275,9 +277,11 @@ const t12 = decideTick({ system: "B", position: pos(), price: 91.5, nowIso: NOW,
 check("halted account decides nothing", [t12.action, t12.halted, t12.patch], ["halted", true, undefined]);
 check("halted account would otherwise stop out at this price", tick("B", pos(), 91.5).action, "exit");
 
-// --- 13. MISSING VECTOR IS AN EXPLICIT GAP, NEVER A GUESS --------------------
+// --- 13. NO VECTOR IS NEEDED TO DECIDE (2026-11-29) --------------------------
+// The engine used to defer with "needs_vector" when a crossed loss checkpoint had no
+// score. Nothing reads a score now, so a tick can never be held up waiting for one.
 const t13 = tick("B", pos(), 98.5);
-check("missing vector asks for it", [t13.action, t13.pending_step, t13.loss_levels.length], ["needs_vector", "downside_vector", 3]);
+check("a crossed loss level needs no score and asks for nothing", [t13.action, t13.pending_step ?? null, t13.vector_score ?? null], ["hold", null, null]);
 
 // --- 14. SHORT SIDE FEES (press is a SELL for a short) -----------------------
 const t14 = tick("ANEW", pos({ side: "short" }), 98.75);
@@ -287,7 +291,9 @@ check("short press 1", [t14.action, t14.event, t14.pl_raw, t14.shares_added, t14
 const t15 = tick("B", pos({ pressed_1r: true, pressed_2r: true, price_trail_active: true, price_trail_extreme: 101 }), 100.9);
 check("hold writes display marks only", [t15.action, t15.event, Object.keys(t15.patch).sort()], ["hold", "hold", ["current_pl", "current_price", "peak_pl"]]);
 
-// --- 16. THE SCORE IS COMPUTED FROM CANDLES WHEN NONE IS PASSED --------------
+// --- 16. CANDLES ARE NOT SCORED FOR A DECISION ANY MORE (2026-11-29) ---------
+// Vector Exit is removed, so no score is read for a decision: candles and the live zero
+// fallback change nothing, and no checkpoint is written.
 // A clean 0.20-a-bar drift against a long: the Vector must read this as reversal.
 function driftAgainst(side, n = 20) {
   const out = [];
@@ -305,13 +311,12 @@ const driftBars = driftAgainst("long");
 // 200 sh at 100, price 99.40 -> P&L -$120, so the -$100 checkpoint is crossed and
 // the score decides it. No vectorScore argument: the candles must supply it.
 const t16 = decideTick({ system: "B", position: pos(), price: 99.4, nowIso: NOW, candles: driftBars });
-check("candles supply the score the downside check needs (and cannot close B)", [t16.action, t16.event, t16.vector_source], ["hold", "vector_checkpoint_hold", "candles"]);
-check("the engine's score is the Vector module's own", t16.vector_score, computeVector(driftBars, driftBars.length - 1, "long", 100).combined_reversal_score);
+check("candles are not scored and no checkpoint is written", [t16.action, t16.event, t16.vector_source ?? null, t16.vector_score ?? null, t16.patch.vector_checkpoints ?? null], ["hold", "hold", null, null, null]);
 
 // The live engine's own fallback (0 when its candle fetch is empty) must be opt-in,
 // and when opted in the decision must match Base44 rather than deferring.
 const t17 = decideTick({ system: "B", position: pos(), price: 99.4, nowIso: NOW, liveZeroFallback: true });
-check("live zero fallback decides instead of deferring", [t17.action, t17.event, t17.vector_source], ["hold", "vector_checkpoint_hold", "live_zero_fallback"]);
+check("the live zero fallback changes nothing", [t17.action, t17.event, t17.vector_source ?? null], ["hold", "hold", null]);
 
 // --- 18. THE +$2,000 AUTO-ARM (B and A from 2026-11-09; D carries B's whole set) --
 // decideTick never arms: engineShadow applies autoArmPolicy(system) to the verdict.
@@ -357,7 +362,9 @@ check("C and D decide a +$1,400 tick identically: same action, same state writes
 // A is untouched: still +$200 at a fixed $40,000, three rungs.
 const pA = tick("ANEW", pos(), 101.25, { halted: false });
 check("A still presses at +$200, $40,000 (unchanged)", [pA.event, pA.pl_raw, pA.press_size_usd, pA.shares_added, press1Threshold("ANEW"), pressPlan("ANEW")], ["press1", 250, 40000, 395, 200, null]);
-check("Vector Exit: A, B, C and D can never fire (101)", [vectorExitThreshold("C"), vectorExitThreshold("C_LEGACY"), vectorExitThreshold("D"), vectorExitThreshold("ANEW"), vectorExitThreshold("B")], [101, 101, 101, 101, 101]);
+// The threshold table stays as the research record it always was; the ACTIVE path no
+// longer reads it at all (see section 20).
+check("the research threshold table is unchanged", [vectorExitThreshold("C"), vectorExitThreshold("C_LEGACY"), vectorExitThreshold("D"), vectorExitThreshold("ANEW"), vectorExitThreshold("B")], [101, 101, 101, 101, 101]);
 
 // --- 19. THE SESSION CLOSE, PER ACCOUNT ---------------------------------------
 // A, B and C close their books at 15:30 ET from the 2026-11-25 session and record
@@ -398,6 +405,29 @@ check("on 2026-11-16 the exception holds: A, C and D close at 16:00 with close_1
 check("B carries no exception: it holds at 15:01 and closes at 15:30 on 2026-11-16",
   [at("2026-11-16T20:01:00.000Z", "B").action, at("2026-11-16T20:31:00.000Z", "B").exit_reason, at("2026-11-16T21:01:00.000Z", "B").exit_reason],
   ["hold", "close_1530", "close_1530"]);
+
+// --- 20. VECTOR EXIT AND THE GRID ARE GONE FOR ALL FOUR DARTs (2026-11-29) ---
+// The old engine could return a grid step or a Vector checkpoint on these exact ticks.
+// It must now return the ordinary verdict, write no checkpoint and write no grid field.
+const stale = { profit_grid_active: true, last_profit_level: 1000, next_up_profit_level: 1100, next_down_profit_level: 900 };
+const four = ["ANEW", "B", "C", "D"];
+const lossy = four.map((s) => tick(s, pos(), 98.5, { vectorScore: 90 }));
+check("no account exits on a 90 score at a crossed loss level, and none writes a checkpoint",
+  [lossy.map((v) => v.action), lossy.some((v) => v.event === "vector_exit"), lossy.some((v) => v.action === "needs_vector"),
+   lossy.some((v) => v.patch && (v.patch.checked_loss_levels || v.patch.vector_checkpoints)), lossy.map((v) => v.vector_score ?? null)],
+  [["hold", "hold", "hold", "hold"], false, false, false, [null, null, null, null]]);
+const gridTick = four.map((s) => tick(s, pos({ pressed_1r: true, pressed_2r: true, pressed_3r: true, ...stale }), 105.5, { vectorScore: 90 }));
+check("no account returns a grid step on a print the old grid would have stepped on",
+  [gridTick.some((v) => v.action === "grid"), gridTick.map((v) => v.action)],
+  [false, ["partial", "partial", "hold", "hold"]]);
+check("no grid field is written by any verdict",
+  gridTick.map((v) => Boolean(v.patch && (v.patch.profit_grid_active || v.patch.last_profit_level || v.patch.next_up_profit_level || v.patch.next_down_profit_level))),
+  [false, false, false, false]);
+// A stale grid on the position must not intercept Press 3 either: the rung is reached.
+const press3 = four.map((s) => tick(s, pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, ...stale }), 102.75, { vectorScore: 90 }));
+check("a stale grid cannot intercept Press 3 on any account",
+  [press3.map((v) => v.action), press3.every((v) => v.action === "press" || v.action === "partial")],
+  [["partial", "partial", "press", "press"], true]);
 
 // --- REPORT ------------------------------------------------------------------
 const passed = cases.filter((c) => c.pass).length;

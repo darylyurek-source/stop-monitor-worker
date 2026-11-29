@@ -20,27 +20,22 @@
 //   4. protective high-water ratchet
 //   5. price-trail extreme ratchet
 //   6. partial profit-taking (B at +$1,850; A/ANEW, C and D at +$850, A from 2026-11-18)
-//   7. downside Vector 65 across newly crossed loss checkpoints (P&L < 0 only)
-//   8. upside Vector grid: activation at +$900, then ±$100 steps
-//   9. presses: 3R at +$1,100, 2R at +$400, 1R at the system's own threshold
-//  10. hold: display-only marks
+//   7. presses: 3R at +$1,100, 2R at +$400, 1R at the system's own threshold
+//   8. hold: display-only marks
 //
-// THE VECTOR SCORE: computed from 1-minute candles by the Vector module (a separate
-// portable port, proven identical to Base44's). Three sources, in this order:
-//   1. args.vectorScore — an already-computed score (parity with the live tick, and
-//      what the shadow runner passes when it has just scored the same bar).
-//   2. args.candles — the engine scores the LAST bar with the position's own entry
-//      price, exactly as cloneTick.ts does (idx = candles.length - 1).
-//   3. args.liveZeroFallback — reproduces the live engine's own fallback: when its
-//      candle fetch returns nothing it uses 0. Off by default, because 0 is a real
-//      score and a dead feed must not be mistaken for a calm market.
-// With none of the three, a step needing the score returns action "needs_vector"
-// naming the step — never a guess, never a default score.
+// VECTOR EXIT AND THE UPSIDE GRID ARE REMOVED (owner, 2026-11-29). They are gone as
+// MECHANISMS, for every account, not merely made unreachable by a threshold of 101: no
+// loss checkpoint is read, no score is fetched or computed, no checkpoint or grid state
+// is written, and nothing can return before the press ladder. A position still carrying
+// old vector_checkpoints, profit_checkpoints or profit_grid_active state is unaffected —
+// those fields are never read again.
+//
+// The Vector itself stays: stock selection, entry confirmation, display and research
+// score outside this file and are untouched by the removal.
 //
 // Paper only. USD. No trading state is held between calls.
 
-import { r2, orderCost, slippageCost, unrealized, PRESS_SIZE_USD, PRESS2, PRESS3, TARGET, GRID_STEP, LOSS_LEVELS, PRICE_TRAIL_PCT, cProfitTrailPct, bProfitTrailPct, press1Threshold, press2Threshold, press3Threshold, systemStop, pressPlan, protectivePolicy, autoArmPolicy, partialProfitPolicy, isSystemHalted, D_MIN_FREE_USD, vectorExitThreshold, ruleKeyFor, C_TRAIL_ARM_PL, C_TRAIL_GIVEBACK_USD, trailArmPlFor, systemCloseMinute, closeReasonFor, trailGivebackFor, priceTrailDisabledFor, vectorExitFullyDisabled } from "./tickRules.js";
-import { computeStockVector } from "./vectorCore.js";
+import { r2, orderCost, slippageCost, unrealized, PRESS_SIZE_USD, PRESS2, PRESS3, PRICE_TRAIL_PCT, cProfitTrailPct, bProfitTrailPct, press1Threshold, press2Threshold, press3Threshold, systemStop, pressPlan, protectivePolicy, autoArmPolicy, partialProfitPolicy, isSystemHalted, D_MIN_FREE_USD, ruleKeyFor, C_TRAIL_ARM_PL, C_TRAIL_GIVEBACK_USD, trailArmPlFor, systemCloseMinute, closeReasonFor, trailGivebackFor, priceTrailDisabledFor } from "./tickRules.js";
 
 // --- the 16:00 ET session end ------------------------------------------------
 // EOD Position Close closes every open position at the bell. The engine is the
@@ -181,13 +176,6 @@ export function planPartialProfit({ pos, system, side, price, shares, tcb, pl, p
     patch.protective_high_water_pl = r2(remainingPl + retention * Math.max(0, high - Number(pl)));
   }
 
-  if (pos?.profit_grid_active) {
-    const level = Math.floor(remainingPl / 100) * 100;
-    patch.last_profit_level = level;
-    patch.next_up_profit_level = level + 100;
-    patch.next_down_profit_level = level - 100;
-  }
-
   return {
     threshold: policy.threshold,
     fraction: policy.fraction,
@@ -255,30 +243,14 @@ export function decideTick(args) {
   const { system, position: pos, nowIso } = args || {};
   const sys = String(system ?? "").trim().toUpperCase();
   const price = Number(args?.price);
-  // Vector score: given, else computed from candles at the last bar (cloneTick.ts's
-  // own index), else the live zero fallback when explicitly requested.
-  const candles = Array.isArray(args?.candles) ? args.candles : null;
-  const givenScore = args?.vectorScore == null ? null : Number(args.vectorScore);
-  let vectorScore = givenScore != null && Number.isFinite(givenScore) ? givenScore : null;
-  let vectorSource = vectorScore != null ? "given" : null;
-  if (vectorScore == null && candles && candles.length > 0) {
-    const idx = Number.isInteger(args?.candleIndex) ? args.candleIndex : candles.length - 1;
-    const computed = computeStockVector(candles, idx, pos?.side, Number(pos?.entry_price));
-    if (computed != null) {
-      vectorScore = Number(computed.combined_reversal_score);
-      vectorSource = "candles";
-    }
-  }
-  if (vectorScore == null && args?.liveZeroFallback === true) {
-    vectorScore = 0;
-    vectorSource = "live_zero_fallback";
-  }
-
+  // NO VECTOR SCORE IS READ FOR A DECISION (owner, 2026-11-29). Vector Exit and its
+  // upside grid are removed, so no step below consults a score: the engine no longer
+  // fetches candles for one, computes one, or defaults one. The Vector module stays for
+  // stock selection, entry confirmation, display and research, which score elsewhere.
   const base = {
     system: sys,
     symbol: pos?.symbol ?? null,
     price: Number.isFinite(price) ? price : null,
-    vector_source: vectorSource,
   };
 
   if (!Number.isFinite(price) || price <= 0) {
@@ -508,165 +480,7 @@ export function decideTick(args) {
     };
   }
 
-  // Rule 6 — downside Vector 65 across newly crossed loss checkpoints.
-  // DART B skips this block outright (2026-11-23, the owner's confirmed rule 1): its Vector
-  // Exit is removed, so no checkpoint is read, no bar is fetched and no score can close it.
-  if (!vectorExitFullyDisabled(ruleKey) && pl < 0) {
-    const checked = new Set((pos.checked_loss_levels || []).map(Number));
-    const newLevels = LOSS_LEVELS.filter((L) => !checked.has(L) && pl <= L);
-    if (newLevels.length > 0) {
-      if (vectorScore == null || !Number.isFinite(vectorScore)) {
-        return {
-          ...base,
-          action: "needs_vector",
-          pending_step: "downside_vector",
-          loss_levels: newLevels,
-          pl_raw: pl,
-          prior_patches: priorPatches,
-        };
-      }
-      const checkpoints = [...(pos.vector_checkpoints || [])];
-      let exitVec = false;
-      let vecLevel = 0;
-      // The position's own exit threshold: the shared 65, or 45 for a C position
-      // opened before its 2026-11-16 cutover (tickRules.vectorExitThreshold).
-      const vecExit = vectorExitThreshold(ruleKey);
-
-      for (const L of newLevels) {
-        checked.add(L);
-        const decision = vectorScore >= vecExit ? "EXIT" : "HOLD";
-        checkpoints.push({
-          loss_checkpoint: L,
-          pl: r2(pl),
-          time: nowIso,
-          price: r2(price),
-          press_count: (pos.pressed_1r ? 1 : 0) + (pos.pressed_2r ? 1 : 0) + (pos.pressed_3r ? 1 : 0),
-          shares,
-          weighted_avg_cost: shares ? r2(tcb / shares) : null,
-          combined_reversal_score: r2(vectorScore),
-          threshold: vecExit,
-          decision,
-        });
-        if (decision === "EXIT") {
-          exitVec = true;
-          vecLevel = L;
-          break;
-        }
-      }
-
-      if (exitVec) {
-        return {
-          ...base,
-          ...buildExit({
-            pos, side, price, shares, tcb, reason: "vector_exit", nowIso, nowMs, pl, priorPatches,
-            extraPatch: { checked_loss_levels: [...checked], vector_checkpoints: checkpoints },
-          }),
-          pl_raw: pl,
-          vector_score: r2(vectorScore),
-          vector_level: vecLevel,
-        };
-      }
-
-      return {
-        ...base,
-        action: "hold",
-        event: "vector_checkpoint_hold",
-        pl_raw: pl,
-        vector_score: r2(vectorScore),
-        prior_patches: priorPatches,
-        patch: {
-          checked_loss_levels: [...checked],
-          vector_checkpoints: checkpoints,
-          current_price: r2(price),
-          current_pl: positionPl(pos, pl),
-          peak_pl: positionPeak(pos, pl),
-        },
-      };
-    }
-  }
-
-  // Rule 7 — upside Vector grid (stateful ±$100 from +$900).
-  // DART B removes the grid as a MECHANISM (2026-11-23, the owner's confirmed rule 1): a
-  // position carrying old grid state must not re-enter it either, or every tick at or above
-  // +$900 would write grid state and return before the press ladder.
-  let upsideLevel = null;
-  if (vectorExitFullyDisabled(ruleKey)) {
-    upsideLevel = null;
-  } else if (pos.profit_grid_active) {
-    const nextUp = Number(pos.next_up_profit_level);
-    const nextDown = Number(pos.next_down_profit_level);
-    if (pl >= nextUp || pl <= nextDown) {
-      upsideLevel = pl >= nextUp ? nextUp : nextDown;
-    }
-  } else if (pl >= TARGET) {
-    upsideLevel = TARGET;
-  }
-
-  if (upsideLevel != null) {
-    if (vectorScore == null || !Number.isFinite(vectorScore)) {
-      return {
-        ...base,
-        action: "needs_vector",
-        pending_step: "upside_grid",
-        grid_level: upsideLevel,
-        pl_raw: pl,
-        prior_patches: priorPatches,
-      };
-    }
-    const isActivation = !pos.profit_grid_active;
-    const vecExit = vectorExitThreshold(ruleKey);
-    const decision = vectorScore >= vecExit ? "EXIT" : "HOLD";
-    const profitCheckpoints = [...(pos.profit_checkpoints || [])];
-    profitCheckpoints.push({
-      profit_checkpoint: upsideLevel,
-      pl: r2(pl),
-      time: nowIso,
-      price: r2(price),
-      press_count: (pos.pressed_1r ? 1 : 0) + (pos.pressed_2r ? 1 : 0) + (pos.pressed_3r ? 1 : 0),
-      shares,
-      weighted_avg_cost: shares ? r2(tcb / shares) : null,
-      combined_reversal_score: r2(vectorScore),
-      threshold: vecExit,
-      decision,
-    });
-
-    if (decision === "EXIT") {
-      return {
-        ...base,
-        ...buildExit({
-          pos, side, price, shares, tcb, reason: "vector_profit_exit", nowIso, nowMs, pl, priorPatches,
-          extraPatch: { profit_checkpoints: profitCheckpoints },
-        }),
-        pl_raw: pl,
-        vector_score: r2(vectorScore),
-        vector_level: upsideLevel,
-      };
-    }
-
-    return {
-      ...base,
-      action: "grid",
-      event: isActivation ? "vector_profit_activate" : "vector_profit_hold",
-      pl_raw: pl,
-      vector_score: r2(vectorScore),
-      grid_level: upsideLevel,
-      next_up: upsideLevel + GRID_STEP,
-      next_down: upsideLevel - GRID_STEP,
-      prior_patches: priorPatches,
-      patch: {
-        profit_grid_active: true,
-        last_profit_level: upsideLevel,
-        next_up_profit_level: upsideLevel + GRID_STEP,
-        next_down_profit_level: upsideLevel - GRID_STEP,
-        profit_checkpoints: profitCheckpoints,
-        current_price: r2(price),
-        current_pl: positionPl(pos, pl),
-        peak_pl: positionPeak(pos, pl),
-      },
-    };
-  }
-
-  // Rule 8 — presses. Precedence 3R, then 2R, then 1R. A single-press system
+  // Rule 6 — presses. Precedence 3R, then 2R, then 1R. A single-press system
   // (DART D) has no 2R and no 3R at all: its Press 1 is the whole ladder.
   const plan = pressPlan(sys);
   const single = plan?.single === true;

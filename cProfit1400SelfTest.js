@@ -82,8 +82,10 @@ check("print 2 $108.00 (remaining +$1,200): nothing sold, nothing closed",
   [null, false, false, false]);
 check("print 2: the high point ratchets to +$1,200",
   (p2.prior_patches || []).find((p) => p && p.protective_high_water_pl != null)?.protective_high_water_pl, 1200);
-check("print 2: the answer is the grid's own re-base, a state write and not a trade",
-  [p2.action, p2.event], ["grid", "vector_profit_hold"]);
+// The grid is REMOVED (2026-11-29): print 2 is now a plain hold, not a grid re-base.
+// Nothing is sold and nothing is closed either way.
+check("print 2: a plain hold, no grid re-base and not a trade",
+  [p2.action, p2.event], ["hold", "hold"]);
 
 // --- PRINT 3: $105.67, remaining +$850.50 -------------------------------------
 const after2 = pos({

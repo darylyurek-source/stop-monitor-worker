@@ -29,12 +29,12 @@
 //   Authorization: Bearer <BASE44_API_KEY>
 //   body: { positionId, symbol, realtimePrice }
 //
-// TICK DELIVERY: each position has its own one-slot, latest-price-wins mailbox.
-// While a position's request is in flight, arriving prices overwrite that single
-// pending slot instead of being discarded, and the pending price is sent the
-// moment the request settles - so the handler always decides on the newest price
-// and a stop crossing is never held up behind a busy request. Exactly one request
-// per position is ever in flight, so a price can never be processed twice.
+// TICK DELIVERY: each position has its own FIFO mailbox. Every admissible print is
+// queued in arrival order and decided exactly once; nothing is discarded while a
+// position is busy. A print re-delivered by the feed is filtered by its own trade id
+// before it reaches the queue. One drainer per position means two decisions for the
+// same position can never overlap, and because a hold costs no database write the
+// queue only waits behind an actual state change.
 //
 // FEED DISCIPLINE: exactly one Finnhub socket is ever held. A socket that is still
 // live is never replaced, a finished one is retired before its successor opens, a
@@ -229,7 +229,7 @@ const TRADING_DAY_TO_MIN = 16 * 60 + 35;   // 4:35 PM ET
 // Hard timeout for each tick-forward HTTP request. If the Base44 handler
 // never returns (platform stalls, dropped connection), the AbortController
 // fires after this many ms so the position is never permanently locked out of
-// tick processing - its mailbox still drains with its latest pending price.
+// tick processing - its queue resumes in order once the request settles.
 const TICK_TIMEOUT_MS = 15000;
 
 // NO RECOVERY POLL (2026-11-10). Nothing here asks a second door for a price on a symbol
@@ -282,23 +282,28 @@ function rejectStreamPrint(symbol, price, reason, tag = "stream") {
 }
 
 
-// positionId -> one-slot mailbox carrying that position's next price.
+// positionId -> FIFO mailbox carrying that position's prints in arrival order.
 //
-//   { inFlight: boolean, pending: { ref, symbol, price } | null }
+//   { draining: boolean, queue: Array<{ ref, symbol, price }> }
 //
-// ONE SLOT, THE FIRST PRICE OF THE WAVE WINS (2026-11-10). A price arriving while that
-// position's previous request is still in flight is kept and processed the moment the
-// in-flight request settles, so a stop crossing is seen after one request round-trip
-// instead of being skipped. Later prints that arrive while a price is already waiting are
-// superseded by it: that first print is the one the whole wave acts on, which is what makes
-// two accounts holding the same stock decide on the same price instead of one of them
-// taking a newer print a moment later. Every position has its own mailbox, so a slow
-// handler in one system never holds up another system's ticks.
+// EVERY PRINT IS KEPT (2026-11-29). This replaced a one-slot mailbox that kept the
+// first print to arrive while a request was in flight and discarded the rest. That
+// discard lost the print that crossed a press level, the print that confirmed a
+// two-print hard loss stop, and the print that armed a stop: the position never saw
+// them. The queue keeps every admissible print, and one drainer per position decides
+// them in the order they traded.
 //
-// This changes WHEN a price reaches the handler, never the price itself and never
-// a trading rule: no threshold, no slippage, no fill level and no P&L is
-// computed here.
+// The old mailbox existed to keep two accounts holding the same stock on the same
+// price (B closed OMH at 24.52 while C closed it at 24.18). The queue keeps that
+// property better: every account now processes the same sequence of prints, so they
+// cannot diverge on which print decided.
+//
+// This changes WHICH prints reach the handler and WHEN, never a trading rule: no
+// threshold, no slippage, no fill level and no P&L is computed here.
 const mailboxes = new Map();
+
+// Warn when a position's queue backs up behind a state change.
+const MAILBOX_BACKLOG_WARN = 50;
 
 
 
@@ -414,14 +419,14 @@ async function syncWithBase44() {
     // its REST lookup covers the quiet ones.
     massiveFeed.setSymbols([...seenSymbols]);
 
-    // Drop mailboxes whose position is no longer open. A mailbox with a request
-    // still in flight is left alone - its own pump finishes and a later sync
-    // removes the entry once it is idle - so a position can never briefly have
-    // two pumps draining it.
+    // Drop mailboxes whose position is no longer open. A mailbox still draining, or
+    // still holding prints, is left alone - its own pump finishes and a later sync
+    // removes the entry once it is idle - so a position can never briefly have two
+    // pumps draining it.
     const activeIds = new Set();
     for (const refs of next.values()) for (const ref of refs) activeIds.add(ref.positionId);
     for (const [id, m] of mailboxes) {
-      if (!activeIds.has(id) && !m.inFlight) mailboxes.delete(id);
+      if (!activeIds.has(id) && !m.draining && m.queue.length === 0) mailboxes.delete(id);
     }
 
     console.log(
@@ -712,7 +717,7 @@ async function forwardTick(ref, symbol, price) {
     // already_closed / already_applied / hold: silent.
   } catch (err) {
     if (err.name === "AbortError") {
-      console.error(`[${ref.system}] ${symbol} -> ${ref.handler}: tick timed out after ${TICK_TIMEOUT_MS}ms (mailbox continues with the latest pending price)`);
+      console.error(`[${ref.system}] ${symbol} -> ${ref.handler}: tick timed out after ${TICK_TIMEOUT_MS}ms (queue resumes in order)`);
     } else {
       console.error(`[${ref.system}] ${symbol} -> ${ref.handler}: ${err.message}`);
     }
@@ -721,58 +726,92 @@ async function forwardTick(ref, symbol, price) {
   }
 }
 
-// Each position's own one-slot mailbox (created on first use).
+// Each position's own FIFO mailbox (created on first use).
 function mailboxFor(positionId) {
   let m = mailboxes.get(positionId);
   if (!m) {
-    m = { inFlight: false, pending: null };
+    m = { draining: false, queue: [] };
     mailboxes.set(positionId, m);
   }
   return m;
 }
 
-// Hand one price to one position. If that position has nothing in flight the
-// price starts processing immediately; otherwise it takes the single pending slot.
+// Hand one price to one position.
 //
-// FIRST PRICE OF THE WAVE WINS (2026-11-10). The slot used to be overwritten by every
-// later print, so two systems holding the same stock decided on different prices:
-// measured that morning, DART B closed OMH at 24.52 while DART C closed the same stock
-// 90 ms later at 24.18 — the same position, two prices, because C's mailbox was busy and
-// took the newer print. The first price that arrives while a position is busy is the
-// print the whole wave acted on, so every account now decides on that one. A price that
-// arrives while a price is already waiting is a later print for the same position and is
-// superseded: the waiting print is the one this wave is being decided on.
+// EVERY PRINT IS QUEUED (2026-11-29). The mailbox used to keep a single pending
+// slot and discard every later print while a request was in flight, so a busy
+// position decided on one price and was blind to the rest of the tape. That lost
+// the print that crossed a press level, the print that confirmed a two-print hard
+// loss stop, and the print that armed a stop. Nothing is discarded now: the price
+// is appended and the position's one drainer works the queue in arrival order, so
+// every admissible print is decided on exactly once, in the order it traded.
+//
+// A re-delivered print is filtered upstream by the feed's own trade id (seenTrade),
+// so the queue carries prints, not repeats of one print.
+//
+// WHAT THIS COSTS: a hold costs no database round trip (engineLive.apply returns
+// before any write when nothing changed), so the queue only waits behind an actual
+// state change - a press, a partial, an exit or an arming. Those are rare and
+// rate-limited by the rules themselves.
 function deliverTick(ref, symbol, price) {
   const m = mailboxFor(ref.positionId);
+  m.queue.push({ ref, symbol, price });
 
-  if (m.inFlight) {
-    if (!m.pending) m.pending = { ref, symbol, price };
+  if (m.draining) {
+    if (m.queue.length === MAILBOX_BACKLOG_WARN) {
+      console.warn(`[mailbox] ${ref.system} ${symbol}: ${m.queue.length} prints queued behind a state change`);
+    }
     return;
   }
 
-  pumpMailbox(m, { ref, symbol, price }).catch((err) => {
+  pumpMailbox(m).catch((err) => {
     console.error(`[mailbox] ${ref.system} ${symbol}: ${err?.message || err}`);
   });
 }
 
-// Drain one position's mailbox: send the newest price, then, as soon as that
-// request settles, send the price that arrived while it was in flight. The slot
-// is read and cleared with no await in between, so a tick can never slip in
-// between the last read and the inFlight reset below.
-async function pumpMailbox(m, first) {
-  m.inFlight = true;
-
-  let next = first;
+// Drain one position's mailbox strictly in arrival order. Exactly one drainer runs
+// per position, so two decisions for the same position can never overlap and a
+// price can never be decided twice. A failure on one print is logged and the queue
+// continues, so a single bad print can never strand the ones behind it.
+async function pumpMailbox(m) {
+  m.draining = true;
 
   try {
-    while (next) {
-      await forwardTick(next.ref, next.symbol, next.price);
-      next = m.pending;
-      m.pending = null;
+    while (m.queue.length) {
+      const next = m.queue.shift();
+      try {
+        await forwardTick(next.ref, next.symbol, next.price);
+      } catch (err) {
+        console.error(`[mailbox] ${next.ref.system} ${next.symbol}: ${err?.message || err}`);
+      }
     }
   } finally {
-    m.inFlight = false;
+    m.draining = false;
   }
+}
+
+// symbol -> the trade identities already decided, so a re-delivered print is decided once.
+//
+// A print's identity is the feed's own trade id (frame.i, else the tape sequence q). It is
+// NEVER the price and the timestamp: two genuine trades can print at the same price in the
+// same millisecond, and both must be decided. A print that carries no identity is always
+// delivered - nothing is dropped for lack of an id.
+const RECENT_TRADE_IDS = 64;
+const recentTrades = new Map();
+
+function seenTrade(symbol, tradeId) {
+  if (tradeId == null || tradeId === "") return false;
+  const key = String(tradeId);
+  let seen = recentTrades.get(symbol);
+  if (!seen) {
+    seen = { ids: new Set(), order: [] };
+    recentTrades.set(symbol, seen);
+  }
+  if (seen.ids.has(key)) return true;
+  seen.ids.add(key);
+  seen.order.push(key);
+  if (seen.order.length > RECENT_TRADE_IDS) seen.ids.delete(seen.order.shift());
+  return false;
 }
 
 // exchangeMs is the venue's own stamp on this print, when the caller has one
@@ -782,7 +821,13 @@ async function pumpMailbox(m, first) {
 // `source` names the feed that produced the price ("massive" or "finnhub"). It selects
 // nothing but the standby bookkeeping — the same price takes the same path through
 // every rule either way.
-function routeTick(symbol, price, exchangeMs, source = "finnhub") {
+function routeTick(symbol, price, exchangeMs, source = "finnhub", tradeId = null) {
+  // A print the feed has already delivered for this symbol is the SAME print, whatever
+  // else is equal about it. Identity comes from the feed's own trade id, never from the
+  // price and the timestamp: two genuine trades at the same price in the same millisecond
+  // are two trades and both are decided.
+  if (seenTrade(symbol, tradeId)) return;
+
   // Report a large move before the anchor moves, so the line carries both prices.
   noteLargeMove(symbol, price, source);
   lastTick.set(symbol, Date.now());
@@ -868,7 +913,7 @@ async function onMassivePrice(symbol, price, exchangeMs, meta = {}) {
       return;
     }
 
-    adoptMassivePrice(symbol, price, Number(exchangeMs));
+    adoptMassivePrice(symbol, price, Number(exchangeMs), meta.tradeId);
   } catch (err) {
     console.error(`[stream] ${symbol} gate error: ${err?.message || err}`);
   }
@@ -885,7 +930,7 @@ async function onMassivePrice(symbol, price, exchangeMs, meta = {}) {
 // through. Books it as current (ending any Finnhub takeover) and
 // routes it exactly as before. Kept separate so the stamp rule cannot reject the one path
 // that was already safe. No magnitude test exists on either side.
-function adoptMassivePrice(symbol, price, exchangeMs = null) {
+function adoptMassivePrice(symbol, price, exchangeMs = null, tradeId = null) {
   const ended = standby.noteMassive(symbol, price);
   if (ended) {
     console.log(
@@ -894,7 +939,7 @@ function adoptMassivePrice(symbol, price, exchangeMs = null) {
       `${new Date(ended.startedAt).toISOString()} (${ended.prints} print${ended.prints === 1 ? "" : "s"})`
     );
   }
-  routeTick(symbol, price, exchangeMs, "massive");
+  routeTick(symbol, price, exchangeMs, "massive", tradeId);
 }
 
 // ------------------------------------------------------------
@@ -949,7 +994,7 @@ async function restStandbyPass() {
         `${(admitted.massiveAgeMs / 1000).toFixed(1)}s, routing Massive snapshot ${tick.price}`
       );
     }
-    adoptMassivePrice(symbol, tick.price, tick.stampMs);
+    adoptMassivePrice(symbol, tick.price, tick.stampMs, tick.tradeId);
   }
 }
 

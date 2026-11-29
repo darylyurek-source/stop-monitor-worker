@@ -273,6 +273,10 @@ function printMeta(frame) {
     // rule sees the price (2026-11-13) — nothing here judges them.
     exchange: frame.x != null ? Number(frame.x) : null,
     size: frame.s != null ? Number(frame.s) : null,
+    // The print's own identity: the trade id (i), else the tape sequence (q). Two genuine
+    // trades can share a price and a timestamp, so a print is never identified by price and
+    // time - only by what the feed says it is.
+    tradeId: frame.i != null ? String(frame.i) : frame.q != null ? String(frame.q) : null,
   };
 }
 
@@ -294,6 +298,7 @@ function parseSnapshot(body) {
     stampMs: stampToMs(last?.t),
     exchange: last?.x != null ? Number(last.x) : null,
     size: last?.s != null ? Number(last.s) : null,
+    tradeId: last?.i != null ? String(last.i) : last?.q != null ? String(last.q) : null,
     conditions: Array.isArray(last?.c) ? last.c.map(Number) : [],
   };
 }

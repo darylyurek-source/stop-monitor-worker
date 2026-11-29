@@ -171,7 +171,9 @@ check("B's armed stop closes on a $250 giveback",
    tick("B", pos(armedPos), 105.25, { vectorScore: 5 }).event,
    tick("B", pos(armedPos), 105.25, { vectorScore: 5 }).gross_pl],
   ["exit", "protective_stop", 1050]);
-check("one cent above B's giveback neither account closes: both hold, each re-basing its own grid", [tick("B", pos(armedPos), 105.26, { vectorScore: 5 }).action, tick("C", pos(armedPos), 105.26, { vectorScore: 5 }).action], ["grid", "grid"]);
+// The grid is REMOVED (2026-11-29), so one cent above the giveback is a plain hold on
+// both accounts instead of a grid re-base. The stop itself is unchanged.
+check("one cent above B's giveback neither account closes: both hold (no grid any more)", [tick("B", pos(armedPos), 105.26, { vectorScore: 5 }).action, tick("C", pos(armedPos), 105.26, { vectorScore: 5 }).action], ["hold", "hold"]);
 
 check("B holds at 15:29 ET",
   decideTick({ system: "B", position: pos({ ...allPressed, ...sold }), price: 101, nowIso: "2026-11-24T20:29:00.000Z" }).action, "hold");
