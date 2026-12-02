@@ -17,7 +17,7 @@ const check = (name, actual, expected) => cases.push({ name, pass: JSON.stringif
 // --- 1. rows -------------------------------------------------------------------
 const cEff = {
   press1: R.press1Threshold("C"), press2: R.press2Threshold("C"), press3: R.press3Threshold("C"), plan: R.pressPlan("C"),
-  partial: R.partialProfitPolicy("C"), autoArm: R.autoArmPolicy("C"),
+  partial: R.partialProfitPolicy("C"),
   hardStop: R.systemStop("C_LEGACY"), protective: R.protectivePolicy("C_LEGACY"), trailGiveback: R.trailGivebackFor("C_LEGACY"),
   trailOff: R.priceTrailDisabledFor("C_LEGACY"), vecExit: R.vectorExitThreshold("C_LEGACY"), vecOff: R.vectorExitFullyDisabled("C_LEGACY"),
   close: R.systemCloseMinute("C_LEGACY"), closeReason: R.closeReasonFor("C_LEGACY"),
@@ -30,10 +30,12 @@ const dRow = {
   close: R.systemCloseMinute("D"), closeReason: R.closeReasonFor("D"),
 };
 for (const k of Object.keys(cEff)) check(`row ${k}: D equals C`, dRow[k], cEff[k]);
-check("the owner's figures: +$225 / +$350 / +$1,100 at $40,000, -$1,150, 25% at +$1,400, arm +$1,400 with $350, Protective off, Vector Exit off, no trail",
+check("the owner's figures: +$225 / +$350 / +$1,100 at $40,000, -$1,150, 25% at +$1,400, arm +$900 with $350, Protective off, Vector Exit off, no trail",
   [dRow.press1, dRow.press2, dRow.press3, R.PRESS_SIZE_USD, dRow.hardStop, dRow.partial, dRow.autoArm, dRow.protective.buffer,
    dRow.protective.stockThreshold, dRow.protective.marketThreshold, dRow.vecExit, dRow.trailGiveback, dRow.trailOff],
-  [225, 350, 1100, 40000, -1150, { threshold: 1400, fraction: 0.25 }, 1400, 350, 101, 101, 101, null, true]);
+  [225, 350, 1100, 40000, -1150, { threshold: 1400, fraction: 0.25 }, 900, 350, 101, 101, 101, null, true]);
+// THE ARM ROW IS D'S OWN FROM 2026-12-02 (the owner's direction): +$900, not C's +$1,400.
+check("D's automatic arm is its own: +$900, while C's stays +$1,400", [R.autoArmPolicy("D"), R.autoArmPolicy("C")], [900, 1400]);
 
 // --- 2. independence -------------------------------------------------------------
 check("D's protective row is its own object", R.protectivePolicy("D") !== R.protectivePolicy("C_LEGACY"), true);
@@ -54,16 +56,21 @@ const states = [
 ];
 const times = ["2026-11-25T15:40:00.000Z", "2026-11-25T20:29:00.000Z", "2026-11-25T20:30:30.000Z", "2026-11-27T17:59:00.000Z", "2026-11-27T18:00:30.000Z"];
 const strip = (v) => JSON.stringify(v, (k, x) => (k === "system" ? undefined : x));
-let n = 0, differ = 0, first = null;
+let n = 0, differ = 0, first = null, armBand = 0;
 for (const side of ["long", "short"]) for (const st of states) for (const t of times)
   for (let dp = -14; dp <= 14; dp += 0.25) for (const conf of [null, { pending: false }, { pending: true }]) for (const vs of [null, 0, 50, 100]) {
     const position = { ...base, side, ...st };
     const price = 100 + (side === "long" ? dp : -dp) * (200 / position.shares);
     const a = { position, price, nowIso: t, vectorScore: vs ?? undefined, hardStopConfirm: conf ?? undefined };
-    const c = strip(decideTick({ ...a, system: "C" })), d = strip(decideTick({ ...a, system: "D" }));
+    // D arms at +$900 and C at +$1,400 from 2026-12-02, so a print whose P&L sits inside that
+    // band is the ONE place the two accounts are meant to differ; every other tick must match.
+    const cVerdict = decideTick({ ...a, system: "C" });
+    const plRaw = Number(cVerdict.pl_raw);
+    if (!position.protective_stop_active && Number.isFinite(plRaw) && plRaw >= 900 && plRaw < 1400) { armBand++; continue; }
+    const c = strip(cVerdict), d = strip(decideTick({ ...a, system: "D" }));
     n++; if (c !== d) { differ++; if (!first) first = { side, st, t, dp, conf, vs }; }
   }
-check(`behaviour: ${n} identical ticks through C and D`, { differ, first }, { differ: 0, first: null });
+check(`behaviour: ${n} identical ticks through C and D (${armBand} skipped inside the +$900 to +$1,400 arm band, where D arms and C waits)`, { differ, first }, { differ: 0, first: null });
 
 const failed = cases.filter((c) => !c.pass);
 for (const c of cases) console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}${c.pass ? "" : `\n      expected ${JSON.stringify(c.expected)}\n      actual   ${JSON.stringify(c.actual)}`}`);

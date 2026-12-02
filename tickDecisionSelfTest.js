@@ -154,7 +154,9 @@ const t3b = tick("D", pos({ pressed_1r: true, shares: 400, tcb: 40000 }), 100.87
 check("D presses Press 2 at +$350, $40,000, as C", [t3b.action, t3b.event, t3b.pl_raw, t3b.press_size_usd, t3b.shares_added, sameAsC(pos({ pressed_1r: true, shares: 400, tcb: 40000 }), 100.875)], ["press", "press2", 350, 40000, 396, true]);
 const d3pos = pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, profit_grid_active: true, last_profit_level: 1100, next_up_profit_level: 1200, next_down_profit_level: 1000 });
 const t3c = tick("D", d3pos, 102.75, { halted: false, vectorScore: 5 });
-check("D presses Press 3 at +$1,100, $40,000, as C", [t3c.action, t3c.event, t3c.press_size_usd, t3c.shares_added, sameAsC(d3pos, 102.75, { vectorScore: 5 })], ["press", "press3", 40000, 389, true]);
+// D's arm is its own +$900 from 2026-12-02, so this +$1,100 print arms D while C waits for
+// +$1,400: the press itself is C's, the arming is D's own and is asserted on its own row below.
+check("D presses Press 3 at +$1,100, $40,000, as C", [t3c.action, t3c.event, t3c.press_size_usd, t3c.shares_added, (t3c.prior_patches || []).some((p) => p && p.protective_stop_active === true)], ["press", "press3", 40000, 389, true]);
 // The same print that reaches +$1,400 sells 25% and arms the Automatic Hard Stop, as C.
 const t3d = tick("D", pos(), 107, { halted: false, vectorScore: 30 });
 check("D sells 25% at +$1,400 and arms on the same print, as C", [t3d.action, t3d.event, (t3d.prior_patches || [])[0]?.protective_high_water_pl, sameAsC(pos(), 107, { vectorScore: 30 })], ["partial", "partial_profit_exit", 1400, true]);
@@ -321,7 +323,7 @@ check("the live zero fallback changes nothing", [t17.action, t17.event, t17.vect
 // --- 18. THE +$2,000 AUTO-ARM (B and A from 2026-11-09; D carries B's whole set) --
 // decideTick never arms: engineShadow applies autoArmPolicy(system) to the verdict.
 // These pin the table so the row cannot move back silently.
-check("A arms at +$1,000, C and D (C replica, 2026-11-26) at +$1,400 (the print the 25% sale fires on); B has NO automatic arm from 2026-11-25", [autoArmPolicy("ANEW"), autoArmPolicy("B"), autoArmPolicy("C"), autoArmPolicy("D")], [1000, null, 1400, 1400]);
+check("A arms at +$1,000, C at +$1,400 (the print the 25% sale fires on), D at its own +$900 from 2026-12-02; B has NO automatic arm from 2026-11-25", [autoArmPolicy("ANEW"), autoArmPolicy("B"), autoArmPolicy("C"), autoArmPolicy("D")], [1000, null, 1400, 900]);
 check("B sells 25% once at +$850", partialProfitPolicy("B"), { threshold: 850, fraction: 0.25 });
 check("A sells C's quarter at +$850 (A carries C's exit set from 2026-11-18)", partialProfitPolicy("ANEW"), { threshold: 850, fraction: 0.25 });
 check("D sells a quarter at +$1,400 (C replica, 2026-11-26)", partialProfitPolicy("D"), { threshold: 1400, fraction: 0.25 });
@@ -343,11 +345,12 @@ check("giveback after the automatic arm: A and B $250, C, C_LEGACY and D (C repl
 // Every row D resolves must equal C's EFFECTIVE row: C's own name for the presses, Profit
 // Protection and the automatic arm, and C_LEGACY (where every C position resolves through
 // ruleKeyFor) for the hard stop, the Protective Stop, the trail and the session close.
-check("D's every row equals C's effective row, field for field — the session close included",
-  [press1Threshold("D"), press2Threshold("D"), press3Threshold("D"), pressPlan("D"), partialProfitPolicy("D"), autoArmPolicy("D"),
+check("D's every row equals C's effective row, field for field — the session close included, the arm row excepted (D's own +$900 from 2026-12-02)",
+  [press1Threshold("D"), press2Threshold("D"), press3Threshold("D"), pressPlan("D"), partialProfitPolicy("D"),
    systemStop("D"), protectivePolicy("D").stockThreshold, protectivePolicy("D").marketThreshold, protectivePolicy("D").buffer, trailGivebackFor("D"), vectorExitThreshold("D"), systemCloseMinute("D"), closeReasonFor("D")],
-  [press1Threshold("C"), press2Threshold("C"), press3Threshold("C"), pressPlan("C"), partialProfitPolicy("C"), autoArmPolicy("C"),
+  [press1Threshold("C"), press2Threshold("C"), press3Threshold("C"), pressPlan("C"), partialProfitPolicy("C"),
    systemStop("C_LEGACY"), protectivePolicy("C_LEGACY").stockThreshold, protectivePolicy("C_LEGACY").marketThreshold, protectivePolicy("C_LEGACY").buffer, trailGivebackFor("C_LEGACY"), vectorExitThreshold("C_LEGACY"), systemCloseMinute("C_LEGACY"), closeReasonFor("C_LEGACY")]);
+check("D's automatic arm is its own from 2026-12-02: +$900, while C's stays +$1,400", [autoArmPolicy("D"), autoArmPolicy("C")], [900, 1400]);
 // THE SESSION CLOSE IS THE SAME FOR BOTH AGAIN (restored 2026-12-01): D's 2026-11-27 move to the
 // official 16:00 is undone, so D closes at 15:30 and records close_1530 exactly as C does.
 // The automatic arm resolves inside decideTick for both accounts, with the same patch.
