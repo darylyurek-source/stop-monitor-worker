@@ -284,7 +284,8 @@ export const AUTO_ARM_PL_BY_SYSTEM = {
   // no B position can arm the Protective Stop — and B's Vector row is 101/101, so nothing else
   // can arm it either. B keeps its $100 P&L trail armed at +$500.
   ANEW: 2000,
-  D: 1400, // DART D (2026-11-26, the C replica): +$1,400 — the same print as its 25% sale, as C
+  // DART D (2026-12-02, the owner): +$900 — the $350 giveback arms at +$900; the 25% sale stays at +$1,400.
+  D: 900,
   // DART C (2026-11-15, the owner's rule 8): +$1,000 — C's ONLY arming level, because
   // the Protective Stop was removed from C on the same day.
   // DART C (2026-11-25, the owner's rule): +$1,400 — the same print as C's 25% sale, so the
