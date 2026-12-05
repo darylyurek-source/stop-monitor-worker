@@ -495,7 +495,7 @@ export const SYSTEM_CLOSE_MINUTE = {
   B: 15 * 60 + 30, // DART B (2026-11-25): 3:30 PM ET close, C's row, recorded as close_1530
   C: 15 * 60 + 30,
   C_LEGACY: 15 * 60 + 30,
-  D: 15 * 60 + 30, // DART D (restored 2026-12-01): 15:30 ET again, recorded as close_1530
+  D: 12 * 60 + 30, // DART D (owner's direction, 2026-12-05): 12:30 ET, recorded as close_1230 (was 15:30)
 };
 
 // TODAY ONLY — 2026-11-16 (owner authorized for this session alone). DART C and DART D

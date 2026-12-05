@@ -345,11 +345,11 @@ check("giveback after the automatic arm: A and B $250, C, C_LEGACY and D (C repl
 // Every row D resolves must equal C's EFFECTIVE row: C's own name for the presses, Profit
 // Protection and the automatic arm, and C_LEGACY (where every C position resolves through
 // ruleKeyFor) for the hard stop, the Protective Stop, the trail and the session close.
-check("D's every row equals C's effective row, field for field — the session close included, the arm row excepted (D's own +$900 from 2026-12-02)",
+check("D's every row equals C's effective row, field for field — the arm row (D's own +$900 from 2026-12-02) and the session close (D's own 12:30 from 2026-12-05) excepted",
   [press1Threshold("D"), press2Threshold("D"), press3Threshold("D"), pressPlan("D"), partialProfitPolicy("D"),
-   systemStop("D"), protectivePolicy("D").stockThreshold, protectivePolicy("D").marketThreshold, protectivePolicy("D").buffer, trailGivebackFor("D"), vectorExitThreshold("D"), systemCloseMinute("D"), closeReasonFor("D")],
+   systemStop("D"), protectivePolicy("D").stockThreshold, protectivePolicy("D").marketThreshold, protectivePolicy("D").buffer, trailGivebackFor("D"), vectorExitThreshold("D")],
   [press1Threshold("C"), press2Threshold("C"), press3Threshold("C"), pressPlan("C"), partialProfitPolicy("C"),
-   systemStop("C_LEGACY"), protectivePolicy("C_LEGACY").stockThreshold, protectivePolicy("C_LEGACY").marketThreshold, protectivePolicy("C_LEGACY").buffer, trailGivebackFor("C_LEGACY"), vectorExitThreshold("C_LEGACY"), systemCloseMinute("C_LEGACY"), closeReasonFor("C_LEGACY")]);
+   systemStop("C_LEGACY"), protectivePolicy("C_LEGACY").stockThreshold, protectivePolicy("C_LEGACY").marketThreshold, protectivePolicy("C_LEGACY").buffer, trailGivebackFor("C_LEGACY"), vectorExitThreshold("C_LEGACY")]);
 check("D's automatic arm is its own from 2026-12-02: +$900, while C's stays +$1,400", [autoArmPolicy("D"), autoArmPolicy("C")], [900, 1400]);
 // THE SESSION CLOSE IS THE SAME FOR BOTH AGAIN (restored 2026-12-01): D's 2026-11-27 move to the
 // official 16:00 is undone, so D closes at 15:30 and records close_1530 exactly as C does.
@@ -374,9 +374,9 @@ check("the research threshold table is unchanged", [vectorExitThreshold("C"), ve
 // where they run to the shared 16:00 and record close_1600.
 const quiet = { partial_profit_taken: true, pressed_1r: true, pressed_2r: true, pressed_3r: true };
 const at = (iso, system) => decideTick({ system, position: pos(quiet), price: 100.5, nowIso: iso });
-check("session close per account: A, B, C and D all at 15:30 with close_1530",
+check("session close per account: A, B and C at 15:30 with close_1530, D at 12:30 with close_1230 (2026-12-05)",
   [systemCloseMinute("C"), systemCloseMinute("C_LEGACY"), systemCloseMinute("B"), systemCloseMinute("D"), systemCloseMinute("ANEW"), closeReasonFor("C"), closeReasonFor("B"), closeReasonFor("ANEW"), closeReasonFor("D")],
-  [930, 930, 930, 930, 930, "close_1530", "close_1530", "close_1530", "close_1530"]);
+  [930, 930, 930, 750, 930, "close_1530", "close_1530", "close_1530", "close_1230"]);
 // 20:29Z = 15:29 ET, 20:31Z = 15:31 ET on 2026-11-17 (EST).
 check("B is still open at 15:29 and closed at 15:31 with close_1530",
   [at("2026-11-17T20:29:00.000Z", "B").action, at("2026-11-17T20:31:00.000Z", "B").action, at("2026-11-17T20:31:00.000Z", "B").exit_reason],
@@ -387,15 +387,15 @@ check("A is still open at 15:29 and closed at 15:31 with close_1530",
 check("C is still open at 15:29 and closed at 15:31 with close_1530, exactly as A and B",
   [at("2026-11-17T20:29:00.000Z", "C").action, at("2026-11-17T20:31:00.000Z", "C").exit_reason],
   ["hold", "close_1530"]);
-// D is back on the shared 15:30 close (restored 2026-12-01), so 20:29Z (15:29 ET) holds and
-// 20:31Z (15:31 ET) closes as close_1530, exactly as C.
-check("D is still open at 15:29 and closed at 15:31 with close_1530, exactly as C",
-  [at("2026-11-17T20:29:00.000Z", "D").action, at("2026-11-17T20:31:00.000Z", "D").exit_reason],
-  ["hold", "close_1530"]);
+// D closes at 12:30 ET from 2026-12-05 (owner's direction): 17:29Z (12:29 ET) holds and
+// 17:31Z (12:31 ET) closes as close_1230.
+check("D is still open at 12:29 and closed at 12:31 with close_1230",
+  [at("2026-11-17T17:29:00.000Z", "D").action, at("2026-11-17T17:31:00.000Z", "D").action, at("2026-11-17T17:31:00.000Z", "D").exit_reason],
+  ["hold", "exit", "close_1230"]);
 // The 13:30 close is gone: at 13:31 ET on 2026-11-17 every account still holds.
-check("nobody closes at 13:31 any more — the book runs to 15:30",
+check("A, B and C do not close at 13:31 — their book runs to 15:30 (D has closed at 12:30)",
   [at("2026-11-17T18:31:00.000Z", "C").action, at("2026-11-17T18:31:00.000Z", "D").action, at("2026-11-17T18:31:00.000Z", "ANEW").action, at("2026-11-17T18:31:00.000Z", "B").action],
-  ["hold", "hold", "hold", "hold"]);
+  ["hold", "exit", "hold", "hold"]);
 // 2026-11-16 — the one full-session exception A, C and D carry — still runs to 16:00.
 // 20:31Z and 21:01Z are 15:31 and 16:01 ET on 2026-11-16 (EST).
 check("on 2026-11-16 the exception holds: A, C and D close at 16:00 with close_1600",

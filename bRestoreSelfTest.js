@@ -109,9 +109,9 @@ check("B's Vector Exit values are 101 and not disabled",
 check("B closes at 15:30 ET as close_1530, exactly as C does",
   [systemCloseMinute("B"), closeReasonFor("B"), systemCloseMinute("C"), closeReasonFor("C")],
   [930, "close_1530", 930, "close_1530"]);
-check("A and D close at 15:30 too",
+check("A closes at 15:30 too; D at 12:30 from 2026-12-05",
   [systemCloseMinute("ANEW"), closeReasonFor("ANEW"), systemCloseMinute("D"), closeReasonFor("D")],
-  [930, "close_1530", 930, "close_1530"]);
+  [930, "close_1530", 750, "close_1230"]);
 check("B is not halted", HALTED_SYSTEMS.includes("B"), false);
 
 // --- B'S DECISIONS ------------------------------------------------------------
@@ -183,12 +183,13 @@ check("B closes at 15:30 ET as close_1530",
 // --- OFFICIAL EARLY CLOSES (1:00 PM ET) ---------------------------------------
 const atEarly = (system, iso, price = 101) => decideTick({ system, position: pos({ ...allPressed, ...sold }), price, nowIso: iso });
 for (const iso of ["2026-11-27T18:01:00.000Z", "2026-12-24T18:01:00.000Z"]) {
-  check("all four close at 13:00 ET on " + iso.slice(0, 10) + " (early close)",
+  // D closes at 12:30 from 2026-12-05, before the 13:00 early close, so its own minute wins.
+  check("A, B and C close at 13:00 ET on " + iso.slice(0, 10) + " (early close); D has its own earlier 12:30",
     ["ANEW", "B", "C", "D"].map((s) => atEarly(s, iso).event),
-    ["close_1300", "close_1300", "close_1300", "close_1300"]);
-  check("all four hold at 12:59 ET on " + iso.slice(0, 10),
+    ["close_1300", "close_1300", "close_1300", "close_1230"]);
+  check("A, B and C hold at 12:59 ET on " + iso.slice(0, 10) + "; D is already past its 12:30 close",
     ["ANEW", "B", "C", "D"].map((s) => atEarly(s, iso.replace("T18:01", "T17:59"), 100.1).action),
-    ["hold", "hold", "hold", "hold"]);
+    ["hold", "hold", "hold", "exit"]);
 }
 
 // --- REPORT -------------------------------------------------------------------

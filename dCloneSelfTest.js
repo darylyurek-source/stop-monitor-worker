@@ -20,14 +20,12 @@ const cEff = {
   partial: R.partialProfitPolicy("C"),
   hardStop: R.systemStop("C_LEGACY"), protective: R.protectivePolicy("C_LEGACY"), trailGiveback: R.trailGivebackFor("C_LEGACY"),
   trailOff: R.priceTrailDisabledFor("C_LEGACY"), vecExit: R.vectorExitThreshold("C_LEGACY"), vecOff: R.vectorExitFullyDisabled("C_LEGACY"),
-  close: R.systemCloseMinute("C_LEGACY"), closeReason: R.closeReasonFor("C_LEGACY"),
 };
 const dRow = {
   press1: R.press1Threshold("D"), press2: R.press2Threshold("D"), press3: R.press3Threshold("D"), plan: R.pressPlan("D"),
   partial: R.partialProfitPolicy("D"), autoArm: R.autoArmPolicy("D"),
   hardStop: R.systemStop(R.ruleKeyFor("D", {})), protective: R.protectivePolicy(R.ruleKeyFor("D", {})), trailGiveback: R.trailGivebackFor("D"),
   trailOff: R.priceTrailDisabledFor("D"), vecExit: R.vectorExitThreshold("D"), vecOff: R.vectorExitFullyDisabled("D"),
-  close: R.systemCloseMinute("D"), closeReason: R.closeReasonFor("D"),
 };
 for (const k of Object.keys(cEff)) check(`row ${k}: D equals C`, dRow[k], cEff[k]);
 check("the owner's figures: +$225 / +$350 / +$1,100 at $40,000, -$1,150, 25% at +$1,400, arm +$900 with $350, Protective off, Vector Exit off, no trail",
@@ -54,7 +52,11 @@ const states = [
   { partial_profit_taken: true, peak_pl: 1450, shares: 450, tcb: 45000 },
   { price_trail_active: true, peak_pl: 900 },
 ];
-const times = ["2026-11-25T15:40:00.000Z", "2026-11-25T20:29:00.000Z", "2026-11-25T20:30:30.000Z", "2026-11-27T17:59:00.000Z", "2026-11-27T18:00:30.000Z"];
+// D's session close is its own from 2026-12-05 (12:30 ET, close_1230), so the tick-for-tick
+// comparison with C runs on instants inside D's session only: 10:40 and 12:29 on a normal day
+// and 12:29 on the 2026-11-27 early close. The close itself is checked on its own below.
+const times = ["2026-11-25T15:40:00.000Z", "2026-11-25T17:29:00.000Z", "2026-11-27T17:29:00.000Z"];
+check("D's own session close (2026-12-05): 12:30 ET, close_1230, also on an early-close day", [R.systemCloseMinute("D"), R.closeReasonFor("D"), R.systemCloseMinute("D", 16 * 60, Date.parse("2026-11-27T15:00:00.000Z"))], [750, "close_1230", 750]);
 const strip = (v) => JSON.stringify(v, (k, x) => (k === "system" ? undefined : x));
 let n = 0, differ = 0, first = null, armBand = 0;
 for (const side of ["long", "short"]) for (const st of states) for (const t of times)
