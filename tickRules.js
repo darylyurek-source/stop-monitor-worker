@@ -98,7 +98,9 @@ export function press1Threshold(system) {
 // DART B (owner's direction, 2026-12-06, from the 2026-12-07 session): B's Press 2 is +$450
 // (was the shared +$400). Press 1 +$200 and Press 3 +$1,100 unchanged; A, C and D untouched.
 export const B_PRESS2 = 450;
-export const B_PRESS3 = PRESS3;
+// DART B (owner's direction, 2026-12-06 18:01 ET, from the 2026-12-07 session): Press 3 is
+// +$950 (was the shared +$1,100). A, C and D untouched.
+export const B_PRESS3 = 950;
 
 function ruleIsB(system) {
   return String(system ?? "").trim().toUpperCase() === "B";

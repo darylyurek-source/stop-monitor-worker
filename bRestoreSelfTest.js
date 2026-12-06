@@ -66,9 +66,9 @@ function check(name, actual, expected) {
 }
 
 // --- B'S ROWS ARE C'S ROWS ----------------------------------------------------
-check("B presses +$200 / +$450 / +$1,100 on its own row (Press 2 +$450 from 2026-12-06)",
+check("B presses +$200 / +$450 / +$950 on its own row (Press 2 +$450, Press 3 +$950 from 2026-12-06)",
   [press1Threshold("B"), press2Threshold("B"), press3Threshold("B")],
-  [200, 450, 1100]);
+  [200, 450, 950]);
 // DART C'S OWN PRESS LEVELS (2026-11-24, the owner's press-level change): Press 1 +$225,
 // Press 2 +$350, Press 3 +$1,100 unchanged, each still the fixed $40,000.
 check("C presses +$225 / +$350 / +$1,100 from 2026-11-24",
@@ -140,6 +140,13 @@ check("at a +$1,100 tick B sells its quarter at +$850 while C presses (its sale 
   [tick("B", pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, ...gridAt1100 }), 102.75, { vectorScore: 5 }).action,
    tick("C", pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, ...gridAt1100 }), 102.75, { vectorScore: 5 }).event],
   ["partial", "press3"]);
+
+// B's Press 3 is +$950 from 2026-12-06 (owner's direction; was +$1,100). After its quarter is
+// sold, a fully pressed-twice position (400 sh, tcb $40,000) holds just under +$950 and presses at it.
+const rung3 = pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, peak_pl: 950, ...sold });
+check("B holds just under its +$950 Press 3 and presses at +$950",
+  [tick("B", rung3, (40000 + 949.5) / 400, { vectorScore: 5 }).event, tick("B", rung3, (40000 + 950.5) / 400, { vectorScore: 5 }).event],
+  ["hold", "press3"]);
 
 // 200 sh at $100.00 (tcb $20,000): $93.00 is exactly -$1,400, and $93.01 is -$1,398.
 // B's stop moved from -$400 to -$1,400 on the owner's direction (2026-12-06).
