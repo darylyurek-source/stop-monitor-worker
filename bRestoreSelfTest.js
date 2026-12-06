@@ -66,9 +66,9 @@ function check(name, actual, expected) {
 }
 
 // --- B'S ROWS ARE C'S ROWS ----------------------------------------------------
-check("B presses +$200 / +$400 / +$1,100 on its own row",
+check("B presses +$200 / +$450 / +$1,100 on its own row (Press 2 +$450 from 2026-12-06)",
   [press1Threshold("B"), press2Threshold("B"), press3Threshold("B")],
-  [200, 400, 1100]);
+  [200, 450, 1100]);
 // DART C'S OWN PRESS LEVELS (2026-11-24, the owner's press-level change): Press 1 +$225,
 // Press 2 +$350, Press 3 +$1,100 unchanged, each still the fixed $40,000.
 check("C presses +$225 / +$350 / +$1,100 from 2026-11-24",
@@ -125,11 +125,13 @@ check("B presses at +$200: 396 shares at $101.00, tcb $59,996",
 check("Press 1 does NOT arm a price trail on B (C's trail is a P&L rule)",
   press1.patch.price_trail_active ?? null, null);
 
-// 596 sh, tcb $59,996: the price that puts P&L at $400 is (59,996 + 400) / 596.
-const rung2 = pos({ pressed_1r: true, shares: 596, tcb: 59996, peak_pl: 400, ...sold });
-check("B holds just under its +$400 Press 2",
-  tick("B", rung2, (59996 + 399.5) / 596, { vectorScore: 5 }).action, "hold");
-check("B presses at +$400", tick("B", rung2, (59996 + 400.5) / 596, { vectorScore: 5 }).event, "press2");
+// 596 sh, tcb $59,996: the price that puts P&L at $450 is (59,996 + 450) / 596.
+// B's Press 2 is +$450 from 2026-12-06 (owner's direction; was +$400).
+const rung2 = pos({ pressed_1r: true, shares: 596, tcb: 59996, peak_pl: 450, ...sold });
+check("B holds just under its +$450 Press 2 (and no longer presses at +$400)",
+  [tick("B", rung2, (59996 + 449.5) / 596, { vectorScore: 5 }).action, tick("B", rung2, (59996 + 400.5) / 596, { vectorScore: 5 }).event ?? null],
+  ["hold", "hold"]);
+check("B presses at +$450", tick("B", rung2, (59996 + 450.5) / 596, { vectorScore: 5 }).event, "press2");
 // +$1,100 is above +$900, where C's own upside grid answers first: B must answer exactly as
 // C does on the same position rather than reach a rung C never reaches.
 const gridAt1100 = { profit_grid_active: true, last_profit_level: 1100, next_up_profit_level: 1200, next_down_profit_level: 1000 };

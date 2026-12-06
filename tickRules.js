@@ -95,7 +95,9 @@ export function press1Threshold(system) {
 // 2026-11-19 (the owner's direction): Press 2 is +$700 and Press 3 +$800, its Press 1 is
 // +$250 (CLONE_PRESS1.B below), all three at $40,000 and in order as before. A, C and D
 // keep +$400 and +$1,100 untouched. Nothing else about a press moves.
-export const B_PRESS2 = PRESS2;
+// DART B (owner's direction, 2026-12-06, from the 2026-12-07 session): B's Press 2 is +$450
+// (was the shared +$400). Press 1 +$200 and Press 3 +$1,100 unchanged; A, C and D untouched.
+export const B_PRESS2 = 450;
 export const B_PRESS3 = PRESS3;
 
 function ruleIsB(system) {
