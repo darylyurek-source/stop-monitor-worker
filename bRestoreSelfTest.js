@@ -84,7 +84,7 @@ check("A keeps +$200 / +$400 / +$1,100; D carries C's +$225 / +$350 / +$1,100 (C
   [200, 400, 1100, 225, 350, 1100]);
 // The dependency A used to carry: a key with no row of its own reads the shared +$200.
 check("an unlisted key falls back to the shared +$200, never C's +$225", press1Threshold("A"), 200);
-check("B's hard loss stop is its own -$400; C carries -$1,150", [systemStop("B"), systemStop("C")], [-400, -1150]);
+check("B's hard loss stop is its own -$1,400 (owner, 2026-12-06); C carries -$1,150", [systemStop("B"), systemStop("C")], [-1400, -1150]);
 check("A keeps -$400, C carries -$1,150, D carries C's -$1,150 (C replica, 2026-11-26)", [systemStop("ANEW"), systemStop("C"), systemStop("D")], [-400, -1150, -1150]);
 check("B sells 25% once at +$850; C's own sale waits for +$1,400 from 2026-11-25",
   [partialProfitPolicy("B"), partialProfitPolicy("C")],
@@ -106,9 +106,9 @@ check("B's Vector Exit is C's: threshold 101, blocks running",
   [vectorExitThreshold("C"), vectorExitFullyDisabled("C")]);
 check("B's Vector Exit values are 101 and not disabled",
   [vectorExitThreshold("B"), vectorExitFullyDisabled("B")], [101, false]);
-check("B closes at 15:30 ET as close_1530, exactly as C does",
+check("B closes at 12:00 ET as close_1200 (owner, 2026-12-06); C stays at 15:30",
   [systemCloseMinute("B"), closeReasonFor("B"), systemCloseMinute("C"), closeReasonFor("C")],
-  [930, "close_1530", 930, "close_1530"]);
+  [720, "close_1200", 930, "close_1530"]);
 check("A closes at 15:30 too; D at 12:30 from 2026-12-05",
   [systemCloseMinute("ANEW"), closeReasonFor("ANEW"), systemCloseMinute("D"), closeReasonFor("D")],
   [930, "close_1530", 750, "close_1230"]);
@@ -139,12 +139,16 @@ check("at a +$1,100 tick B sells its quarter at +$850 while C presses (its sale 
    tick("C", pos({ pressed_1r: true, pressed_2r: true, shares: 400, tcb: 40000, ...gridAt1100 }), 102.75, { vectorScore: 5 }).event],
   ["partial", "press3"]);
 
-// 200 sh at $100.00 (tcb $20,000): $98.00 is exactly -$400, and $98.01 is -$398.
-check("B's hard loss stop closes at -$400 (200 sh, $20,000 basis, $98.00)",
-  [tick("B", pos(), 98.0, { vectorScore: 5 }).action,
-   tick("B", pos(), 98.0, { vectorScore: 5 }).event,
-   tick("B", pos(), 98.0, { vectorScore: 5 }).gross_pl],
-  ["exit", "realtime_stop_close", -400]);
+// 200 sh at $100.00 (tcb $20,000): $93.00 is exactly -$1,400, and $93.01 is -$1,398.
+// B's stop moved from -$400 to -$1,400 on the owner's direction (2026-12-06).
+check("B's hard loss stop closes at -$1,400 (200 sh, $20,000 basis, $93.00)",
+  [tick("B", pos(), 93.0, { vectorScore: 5 }).action,
+   tick("B", pos(), 93.0, { vectorScore: 5 }).event,
+   tick("B", pos(), 93.0, { vectorScore: 5 }).gross_pl],
+  ["exit", "realtime_stop_close", -1400]);
+check("B holds at $93.01 (-$1,398) and at the old -$400 ($98.00)",
+  [tick("B", pos(), 93.01, { vectorScore: 5 }).action, tick("B", pos(), 98.0, { vectorScore: 5 }).action],
+  ["hold", "hold"]);
 check("B holds at $98.01", tick("B", pos(), 98.01, { vectorScore: 5 }).action, "hold");
 
 // 200 sh, tcb $20,000: +$850 sits at $104.25 — 25% of the shares held (50 of 200) are sold.
@@ -175,21 +179,21 @@ check("B's armed stop closes on a $250 giveback",
 // both accounts instead of a grid re-base. The stop itself is unchanged.
 check("one cent above B's giveback neither account closes: both hold (no grid any more)", [tick("B", pos(armedPos), 105.26, { vectorScore: 5 }).action, tick("C", pos(armedPos), 105.26, { vectorScore: 5 }).action], ["hold", "hold"]);
 
-check("B holds at 15:29 ET",
-  decideTick({ system: "B", position: pos({ ...allPressed, ...sold }), price: 101, nowIso: "2026-11-24T20:29:00.000Z" }).action, "hold");
-check("B closes at 15:30 ET as close_1530",
-  decideTick({ system: "B", position: pos({ ...allPressed, ...sold }), price: 101, nowIso: "2026-11-24T20:30:00.000Z" }).event, "close_1530");
+check("B holds at 11:59 ET",
+  decideTick({ system: "B", position: pos({ ...allPressed, ...sold }), price: 101, nowIso: "2026-11-24T16:59:00.000Z" }).action, "hold");
+check("B closes at 12:00 ET as close_1200",
+  decideTick({ system: "B", position: pos({ ...allPressed, ...sold }), price: 101, nowIso: "2026-11-24T17:00:00.000Z" }).event, "close_1200");
 
 // --- OFFICIAL EARLY CLOSES (1:00 PM ET) ---------------------------------------
 const atEarly = (system, iso, price = 101) => decideTick({ system, position: pos({ ...allPressed, ...sold }), price, nowIso: iso });
 for (const iso of ["2026-11-27T18:01:00.000Z", "2026-12-24T18:01:00.000Z"]) {
   // D closes at 12:30 from 2026-12-05, before the 13:00 early close, so its own minute wins.
-  check("A, B and C close at 13:00 ET on " + iso.slice(0, 10) + " (early close); D has its own earlier 12:30",
+  check("A and C close at 13:00 ET on " + iso.slice(0, 10) + " (early close); B and D have their own earlier 12:00 and 12:30",
     ["ANEW", "B", "C", "D"].map((s) => atEarly(s, iso).event),
-    ["close_1300", "close_1300", "close_1300", "close_1230"]);
-  check("A, B and C hold at 12:59 ET on " + iso.slice(0, 10) + "; D is already past its 12:30 close",
+    ["close_1300", "close_1200", "close_1300", "close_1230"]);
+  check("A and C hold at 12:59 ET on " + iso.slice(0, 10) + "; B and D are already past their own closes",
     ["ANEW", "B", "C", "D"].map((s) => atEarly(s, iso.replace("T18:01", "T17:59"), 100.1).action),
-    ["hold", "hold", "hold", "exit"]);
+    ["hold", "exit", "hold", "exit"]);
 }
 
 // --- REPORT -------------------------------------------------------------------

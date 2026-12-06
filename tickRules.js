@@ -233,7 +233,9 @@ export function ruleKeyFor(system, position) {
 // two-print rule untouched.
 // DART D (2026-11-26, the C replica): D's Hard Loss Stop is C's -$1,150, two-print rule, on
 // D's own row.
-export const SYSTEM_HARD_STOP = { ANEW: -400, B: -400, C: -1150, C_LEGACY: -1150, D: -1150 };
+// DART B (owner's direction, 2026-12-06, from the 2026-12-07 session): B's Hard Loss Stop is
+// -$1,400 (was -$400), with its 10:29-12:00 window. A, C and D are unchanged.
+export const SYSTEM_HARD_STOP = { ANEW: -400, B: -1400, C: -1150, C_LEGACY: -1150, D: -1150 };
 
 export function systemStop(system) {
   const v = SYSTEM_HARD_STOP[String(system ?? "").trim().toUpperCase()];
@@ -492,7 +494,7 @@ export function trailArmPlFor(system) {
 // ---------------------------------------------------------------------------
 export const SYSTEM_CLOSE_MINUTE = {
   ANEW: 15 * 60 + 30,
-  B: 15 * 60 + 30, // DART B (2026-11-25): 3:30 PM ET close, C's row, recorded as close_1530
+  B: 12 * 60, // DART B (owner's direction, 2026-12-06, from the 2026-12-07 session): 12:00 ET, recorded as close_1200 (was 15:30)
   C: 15 * 60 + 30,
   C_LEGACY: 15 * 60 + 30,
   D: 12 * 60 + 30, // DART D (owner's direction, 2026-12-05): 12:30 ET, recorded as close_1230 (was 15:30)

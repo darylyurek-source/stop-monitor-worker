@@ -49,7 +49,7 @@ function check(name, actual, expected) {
 
 // --- RULE TABLE MIRROR ---------------------------------------------------------
 check("Press 1 per system: A, B and C_LEGACY at +$200, C and D (C replica, 2026-11-26) at +$225, an unlisted key at +$200", [press1Threshold("ANEW"), press1Threshold("B"), press1Threshold("C"), press1Threshold("C_LEGACY"), press1Threshold("D"), press1Threshold("A")], [200, 200, 225, 200, 225, 200]);
-check("hard stop per system: A and B -$400, C -$1,150 (C's own move 2026-11-24; A kept -$400), D -$1,150 (C replica, 2026-11-26)", [systemStop("ANEW"), systemStop("B"), systemStop("C"), systemStop("D")], [-400, -400, -1150, -1150]);
+check("hard stop per system: A -$400, B -$1,400 (owner, 2026-12-06), C -$1,150 (C's own move 2026-11-24; A kept -$400), D -$1,150 (C replica, 2026-11-26)", [systemStop("ANEW"), systemStop("B"), systemStop("C"), systemStop("D")], [-400, -1400, -1150, -1150]);
 // C's cutover was CANCELLED, so EVERY C position — whatever its entry time, and a row
 // with none — resolves to C_LEGACY, whose hard stop is -$1,150 from 2026-11-24 (the owner's
 // rule); the "C" alias carries the same number.
@@ -70,12 +70,14 @@ check("Profit Protection: A and B sell 25% at +$850, C at +$1,400 (2026-11-25), 
 const ALL_LOSS_LEVELS = Array.from({ length: 17 }, (_, i) => -100 * (i + 1));
 const deep = () => pos({ checked_loss_levels: ALL_LOSS_LEVELS });
 
-// --- 1. HARD STOP (B at its own -$1,200) --------------------------------------
-// long 200 sh, basis $20,000 at $94.00 -> P&L exactly -$1,200. Fees: commission
-// 0.70 + SEC 0.52 + TAF 0.03 + clearing 0.04 = 1.30, slippage 1.88 -> 3.18.
-const t1 = tick("B", deep(), 94);
-check("hard stop fires at -$1,200", [t1.action, t1.event, t1.exit_price, t1.gross_pl], ["exit", "realtime_stop_close", 94, -1200]);
-check("hard stop costs", [t1.commission_fees, t1.net_pl], [3.18, -1203.18]);
+// --- 1. HARD STOP (B at its own -$1,400 from 2026-12-06) ----------------------
+// long 200 sh, basis $20,000 at $93.00 -> P&L exactly -$1,400. (Before 2026-12-06 this
+// section ran B at $94.00 / -$1,200; the cost lines below are recomputed for $93.00.)
+// Fees at $94.00 were 3.18; at $93.00:
+// order costs 1.29, slippage 1.86 -> 3.15 (orderCost/slippageCost, unchanged).
+const t1 = tick("B", deep(), 93);
+check("hard stop fires at -$1,400", [t1.action, t1.event, t1.exit_price, t1.gross_pl], ["exit", "realtime_stop_close", 93, -1400]);
+check("hard stop costs", [t1.commission_fees, t1.net_pl], [3.15, -1403.15]);
 
 // --- 1b. THE FOUR STOP LEVELS --------------------------------------------------
 // DART A trades C's exit rule set from 2026-11-18 (STEP 1 part 2), so its hard loss stop
@@ -86,8 +88,8 @@ check("A closes at -$400 (C's stop, from 2026-11-18)", [tick("ANEW", deep(), 98)
 check("A holds just above -$400", [tick("ANEW", deep(), 98.05).action], ["hold"]);
 check("A and C no longer share a stop: A closes at $98.00, C holds", [tick("ANEW", deep(), 98).action, tick("C", deep(), 98).action], ["exit", "hold"]);
 check("A no longer closes at -$1,200 or -$200", [tick("ANEW", deep(), 94).action, tick("ANEW", deep(), 99).action, tick("ANEW", deep(), 99.5).action], ["exit", "hold", "hold"]);
-check("B keeps its own -$400 row (at $94.00 it is simply deep through it)", [tick("B", deep(), 94).event, tick("B", deep(), 94).gross_pl], ["realtime_stop_close", -1200]);
-check("B holds just above -$400", [tick("B", deep(), 98.05).action], ["hold"]);
+check("B closes at its own -$1,400 (owner, 2026-12-06)", [tick("B", deep(), 93).event, tick("B", deep(), 93).gross_pl], ["realtime_stop_close", -1400]);
+check("B holds just above -$1,400 ($93.01), and no longer closes at the old -$400 or at -$1,200", [tick("B", deep(), 93.01).action, tick("B", deep(), 98).action, tick("B", deep(), 94).action], ["hold", "hold", "hold"]);
 check("C closes at -$1,150 (owner's rule, 2026-11-24)", [tick("C", deep(), 94.25).event, tick("C", deep(), 94.25).gross_pl], ["realtime_stop_close", -1150]);
 check("C holds just above -$1,150 ($94.26 is -$1,148)", [tick("C", deep(), 94.26).action], ["hold"]);
 check("C holds at the old -$400 that used to close it", [tick("C", deep(), 98).action, tick("C", deep(), 98.05).action], ["hold", "hold"]);
@@ -107,15 +109,15 @@ check("no account borrows another's stop: each holds above its own level", [tick
 const arming = { pending: false };
 const confirmed = { pending: true };
 
-const armTick = tick("B", deep(), 94, { hardStopConfirm: arming });
+const armTick = tick("B", deep(), 93, { hardStopConfirm: arming });
 check("the first print through the hard stop only ARMS it", [armTick.action, armTick.reason, armTick.event ?? null], ["pending_confirm", "hard_stop_awaiting_second_print", null]);
 check("the arming print writes nothing to the trade", [armTick.exit_price ?? null, armTick.gross_pl ?? null, armTick.net_pl ?? null], [null, null, null]);
 
-const fireTick = tick("B", deep(), 94, { hardStopConfirm: confirmed });
-check("the second print through the level CLOSES it, at the same numbers", [fireTick.action, fireTick.event, fireTick.exit_price, fireTick.gross_pl, fireTick.net_pl], ["exit", "realtime_stop_close", 94, -1200, -1203.18]);
-check("a confirming print deeper through the level closes it too", [tick("B", deep(), 93.5, { hardStopConfirm: confirmed }).action, tick("B", deep(), 93.5, { hardStopConfirm: confirmed }).gross_pl], ["exit", -1300]);
-check("a price back above the level holds and writes no exit", [tick("B", deep(), 98.05, { hardStopConfirm: confirmed }).action, tick("B", deep(), 98.05, { hardStopConfirm: confirmed }).exit_price ?? null], ["hold", null]);
-check("without confirmation one print still exits (replay and sweeps unchanged)", tick("B", deep(), 94).action, "exit");
+const fireTick = tick("B", deep(), 93, { hardStopConfirm: confirmed });
+check("the second print through the level CLOSES it, at the same numbers", [fireTick.action, fireTick.event, fireTick.exit_price, fireTick.gross_pl, fireTick.net_pl], ["exit", "realtime_stop_close", 93, -1400, t1.net_pl]);
+check("a confirming print deeper through the level closes it too", [tick("B", deep(), 92.5, { hardStopConfirm: confirmed }).action, tick("B", deep(), 92.5, { hardStopConfirm: confirmed }).gross_pl], ["exit", -1500]);
+check("a price back above the level holds and writes no exit", [tick("B", deep(), 93.05, { hardStopConfirm: confirmed }).action, tick("B", deep(), 93.05, { hardStopConfirm: confirmed }).exit_price ?? null], ["hold", null]);
+check("without confirmation one print still exits (replay and sweeps unchanged)", tick("B", deep(), 93).action, "exit");
 check("the confirmation covers every account's own stop", [tick("ANEW", deep(), 94, { hardStopConfirm: arming }).action, tick("C", deep(), 94, { hardStopConfirm: arming }).action, tick("D", deep(), 94, { hardStopConfirm: arming }).action], ["pending_confirm", "pending_confirm", "pending_confirm"]);
 
 // DART C alone, at its own -$1,150 (owner's cases, 2026-11-24): 200 sh at $100, $20,000 basis.
@@ -374,13 +376,15 @@ check("the research threshold table is unchanged", [vectorExitThreshold("C"), ve
 // where they run to the shared 16:00 and record close_1600.
 const quiet = { partial_profit_taken: true, pressed_1r: true, pressed_2r: true, pressed_3r: true };
 const at = (iso, system) => decideTick({ system, position: pos(quiet), price: 100.5, nowIso: iso });
-check("session close per account: A, B and C at 15:30 with close_1530, D at 12:30 with close_1230 (2026-12-05)",
+check("session close per account: A and C at 15:30 with close_1530, B at 12:00 with close_1200 (2026-12-06), D at 12:30 with close_1230 (2026-12-05)",
   [systemCloseMinute("C"), systemCloseMinute("C_LEGACY"), systemCloseMinute("B"), systemCloseMinute("D"), systemCloseMinute("ANEW"), closeReasonFor("C"), closeReasonFor("B"), closeReasonFor("ANEW"), closeReasonFor("D")],
-  [930, 930, 930, 750, 930, "close_1530", "close_1530", "close_1530", "close_1230"]);
+  [930, 930, 720, 750, 930, "close_1530", "close_1200", "close_1530", "close_1230"]);
 // 20:29Z = 15:29 ET, 20:31Z = 15:31 ET on 2026-11-17 (EST).
-check("B is still open at 15:29 and closed at 15:31 with close_1530",
-  [at("2026-11-17T20:29:00.000Z", "B").action, at("2026-11-17T20:31:00.000Z", "B").action, at("2026-11-17T20:31:00.000Z", "B").exit_reason],
-  ["hold", "exit", "close_1530"]);
+// B closes at 12:00 ET from 2026-12-06 (owner's direction): 16:59Z (11:59 ET) holds and
+// 17:01Z (12:01 ET) closes as close_1200.
+check("B is still open at 11:59 and closed at 12:01 with close_1200",
+  [at("2026-11-17T16:59:00.000Z", "B").action, at("2026-11-17T17:01:00.000Z", "B").action, at("2026-11-17T17:01:00.000Z", "B").exit_reason],
+  ["hold", "exit", "close_1200"]);
 check("A is still open at 15:29 and closed at 15:31 with close_1530",
   [at("2026-11-17T20:29:00.000Z", "ANEW").action, at("2026-11-17T20:31:00.000Z", "ANEW").action, at("2026-11-17T20:31:00.000Z", "ANEW").exit_reason],
   ["hold", "exit", "close_1530"]);
@@ -393,17 +397,18 @@ check("D is still open at 12:29 and closed at 12:31 with close_1230",
   [at("2026-11-17T17:29:00.000Z", "D").action, at("2026-11-17T17:31:00.000Z", "D").action, at("2026-11-17T17:31:00.000Z", "D").exit_reason],
   ["hold", "exit", "close_1230"]);
 // The 13:30 close is gone: at 13:31 ET on 2026-11-17 every account still holds.
-check("A, B and C do not close at 13:31 — their book runs to 15:30 (D has closed at 12:30)",
+check("A and C do not close at 13:31 — their book runs to 15:30 (B closed at 12:00, D at 12:30)",
   [at("2026-11-17T18:31:00.000Z", "C").action, at("2026-11-17T18:31:00.000Z", "D").action, at("2026-11-17T18:31:00.000Z", "ANEW").action, at("2026-11-17T18:31:00.000Z", "B").action],
-  ["hold", "exit", "hold", "hold"]);
+  ["hold", "exit", "hold", "exit"]);
 // 2026-11-16 — the one full-session exception A, C and D carry — still runs to 16:00.
 // 20:31Z and 21:01Z are 15:31 and 16:01 ET on 2026-11-16 (EST).
 check("on 2026-11-16 the exception holds: A, C and D close at 16:00 with close_1600",
   [at("2026-11-16T21:01:00.000Z", "C").exit_reason, at("2026-11-16T21:01:00.000Z", "ANEW").exit_reason, at("2026-11-16T21:01:00.000Z", "D").exit_reason],
   ["close_1600", "close_1600", "close_1600"]);
-check("B carries no exception: it holds at 15:01 and closes at 15:30 on 2026-11-16",
-  [at("2026-11-16T20:01:00.000Z", "B").action, at("2026-11-16T20:31:00.000Z", "B").exit_reason, at("2026-11-16T21:01:00.000Z", "B").exit_reason],
-  ["hold", "close_1530", "close_1530"]);
+// B carries no full-session exception; from 2026-12-06 its own close is 12:00 ET.
+check("B carries no exception: it holds at 11:59 and closes at 12:00 on 2026-11-16",
+  [at("2026-11-16T16:59:00.000Z", "B").action, at("2026-11-16T17:01:00.000Z", "B").exit_reason, at("2026-11-16T21:01:00.000Z", "B").exit_reason],
+  ["hold", "close_1200", "close_1200"]);
 
 // --- 20. VECTOR EXIT AND THE GRID ARE GONE FOR ALL FOUR DARTs (2026-11-29) ---
 // The old engine could return a grid step or a Vector checkpoint on these exact ticks.
