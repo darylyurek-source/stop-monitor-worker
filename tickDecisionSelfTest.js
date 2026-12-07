@@ -260,7 +260,7 @@ const bArmAt = tick("B", pos({ peak_pl: 400 }), 101.5, { halted: false });
 check("B's trail switches on at exactly +$400 and not at +$390", [trailArmPlFor("B"), (bArmLow.prior_patches || []).some((p) => p && p.price_trail_active === true), (bArmAt.prior_patches || []).filter((p) => p && p.price_trail_active === true)], [400, false, [{ price_trail_active: true, price_trail_activated_time: NOW }]]);
 const aArm400 = tick("ANEW", pos({ peak_pl: 400 }), 101.5, { halted: false });
 check("A still switches its trail on at +$500, not +$400", [trailArmPlFor("ANEW"), (aArm400.prior_patches || []).some((p) => p && p.price_trail_active === true)], [500, false]);
-check("the giveback rows: A and B have $100; C, C_LEGACY and D (from 2026-11-26) have none", [trailGivebackFor("ANEW"), trailGivebackFor("B"), trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), trailGivebackFor("D")], [100, 100, null, null, null]);
+check("the giveback rows: A $100, B $300 (from 2026-12-07); C, C_LEGACY and D (from 2026-11-26) have none", [trailGivebackFor("ANEW"), trailGivebackFor("B"), trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), trailGivebackFor("D")], [100, 300, null, null, null]);
 
 // --- 11. PRESS 3 PRECEDENCE --------------------------------------------------
 // 400 sh at $102.75 -> P&L $1,100, sized $40,000 at that price -> 389 shares.

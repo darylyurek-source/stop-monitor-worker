@@ -458,7 +458,9 @@ export const C_TRAIL_GIVEBACK_USD = 100;
 // NO_PRICE_TRAIL_SYSTEMS below — C has no trail of any kind and does NOT fall back to the
 // share-price percentage trail. Everything else about C is unchanged. A, B and D keep theirs.
 // DART D (2026-11-26, the C replica): D's $100 giveback row is removed, exactly as C's was.
-export const TRAIL_GIVEBACK_BY_SYSTEM = { B: 100 };
+// DART B (owner's direction, 2026-12-07 08:29 ET, from that day's session): B's trail giveback is
+// $300 (was $100); it still switches on at +$400 (TRAIL_ARM_BY_SYSTEM). A, C and D unchanged.
+export const TRAIL_GIVEBACK_BY_SYSTEM = { B: 300 };
 
 // The giveback (USD) a system's trail enforces, or null when it has the price trail.
 export function trailGivebackFor(system) {

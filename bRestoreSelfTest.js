@@ -96,11 +96,11 @@ check("B's protective row is its OWN 101 / 101 / $250, never C's $350",
 check("B's protective row is 101 / 101 / 250",
   [protectivePolicy("B").stockThreshold, protectivePolicy("B").marketThreshold, protectivePolicy("B").buffer],
   [101, 101, 250]);
-check("B carries its own $100 trail; C has none from 2026-11-24",
+check("B carries its own $300 trail (from 2026-12-07); C has none from 2026-11-24",
   [trailGivebackFor("B"), priceTrailDisabledFor("B"), trailGivebackFor("C"), priceTrailDisabledFor("C")],
-  [100, false, null, true]);
-check("B's trail giveback is $100 and no price trail is disabled",
-  [trailGivebackFor("B"), priceTrailDisabledFor("B")], [100, false]);
+  [300, false, null, true]);
+check("B's trail giveback is $300 and no price trail is disabled",
+  [trailGivebackFor("B"), priceTrailDisabledFor("B")], [300, false]);
 check("B's Vector Exit is C's: threshold 101, blocks running",
   [vectorExitThreshold("B"), vectorExitFullyDisabled("B")],
   [vectorExitThreshold("C"), vectorExitFullyDisabled("C")]);
@@ -168,14 +168,15 @@ check("B sells 25% at +$850: 50 of 200 shares",
 check("B takes no sale just under +$850",
   tick("B", pos({ ...allPressed, peak_pl: 848 }), 104.24, { vectorScore: 5 }).action, "hold");
 
-// C's $100 trail: armed, a $800 peak protects $700.
+// B's $300 trail (owner, 2026-12-07; was $100): armed, a $800 peak protects $500 ($102.50).
 const trailArmed = pos({ ...allPressed, price_trail_active: true, peak_pl: 800, ...sold });
-check("B's $100 trail closes at peak minus $100 ($103.50)",
-  [tick("B", trailArmed, 103.5, { vectorScore: 5 }).action,
-   tick("B", trailArmed, 103.5, { vectorScore: 5 }).event,
-   tick("B", trailArmed, 103.5, { vectorScore: 5 }).gross_pl],
-  ["exit", "price_trail_stop", 700]);
-check("B holds one cent above the trail's floor", tick("B", trailArmed, 103.51, { vectorScore: 5 }).action, "hold");
+check("B's $300 trail closes at peak minus $300 ($102.50)",
+  [tick("B", trailArmed, 102.5, { vectorScore: 5 }).action,
+   tick("B", trailArmed, 102.5, { vectorScore: 5 }).event,
+   tick("B", trailArmed, 102.5, { vectorScore: 5 }).gross_pl],
+  ["exit", "price_trail_stop", 500]);
+check("B holds one cent above the trail's floor, and no longer closes at the old $100 giveback ($103.50)",
+  [tick("B", trailArmed, 102.51, { vectorScore: 5 }).action, tick("B", trailArmed, 103.5, { vectorScore: 5 }).action], ["hold", "hold"]);
 
 // Armed at a $1,300 high-water: the stop sits at 1,300 - 250 = $1,050 of P&L ($105.25).
 const armedPos = { ...allPressed, protective_stop_active: true, protective_high_water_pl: 1300, peak_pl: 100, ...sold };
