@@ -106,9 +106,9 @@ check("B's Vector Exit is C's: threshold 101, blocks running",
   [vectorExitThreshold("C"), vectorExitFullyDisabled("C")]);
 check("B's Vector Exit values are 101 and not disabled",
   [vectorExitThreshold("B"), vectorExitFullyDisabled("B")], [101, false]);
-check("B closes at 12:00 ET as close_1200 (owner, 2026-12-06); C stays at 15:30",
+check("B closes at 12:00 ET as close_1200 (owner, 2026-12-06); C at 12:30 as close_1230 (2026-12-07)",
   [systemCloseMinute("B"), closeReasonFor("B"), systemCloseMinute("C"), closeReasonFor("C")],
-  [720, "close_1200", 930, "close_1530"]);
+  [720, "close_1200", 750, "close_1230"]);
 check("A closes at 15:30 too; D at 12:30 from 2026-12-05",
   [systemCloseMinute("ANEW"), closeReasonFor("ANEW"), systemCloseMinute("D"), closeReasonFor("D")],
   [930, "close_1530", 750, "close_1230"]);
@@ -198,12 +198,12 @@ check("B closes at 12:00 ET as close_1200",
 const atEarly = (system, iso, price = 101) => decideTick({ system, position: pos({ ...allPressed, ...sold }), price, nowIso: iso });
 for (const iso of ["2026-11-27T18:01:00.000Z", "2026-12-24T18:01:00.000Z"]) {
   // D closes at 12:30 from 2026-12-05, before the 13:00 early close, so its own minute wins.
-  check("A and C close at 13:00 ET on " + iso.slice(0, 10) + " (early close); B and D have their own earlier 12:00 and 12:30",
+  check("A closes at 13:00 ET on " + iso.slice(0, 10) + " (early close); B, C and D have their own earlier 12:00, 12:30 and 12:30",
     ["ANEW", "B", "C", "D"].map((s) => atEarly(s, iso).event),
-    ["close_1300", "close_1200", "close_1300", "close_1230"]);
-  check("A and C hold at 12:59 ET on " + iso.slice(0, 10) + "; B and D are already past their own closes",
+    ["close_1300", "close_1200", "close_1230", "close_1230"]);
+  check("A holds at 12:59 ET on " + iso.slice(0, 10) + "; B, C and D are already past their own closes",
     ["ANEW", "B", "C", "D"].map((s) => atEarly(s, iso.replace("T18:01", "T17:59"), 100.1).action),
-    ["hold", "exit", "hold", "exit"]);
+    ["hold", "exit", "exit", "exit"]);
 }
 
 // --- REPORT -------------------------------------------------------------------

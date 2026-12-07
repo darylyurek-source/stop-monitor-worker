@@ -501,8 +501,8 @@ export function trailArmPlFor(system) {
 export const SYSTEM_CLOSE_MINUTE = {
   ANEW: 15 * 60 + 30,
   B: 12 * 60, // DART B (owner's direction, 2026-12-06, from the 2026-12-07 session): 12:00 ET, recorded as close_1200 (was 15:30)
-  C: 15 * 60 + 30,
-  C_LEGACY: 15 * 60 + 30,
+  C: 12 * 60 + 30, // DART C (owner's direction, 2026-12-07 08:39 ET, from that day's session): 12:30 ET, recorded as close_1230 (was 15:30)
+  C_LEGACY: 12 * 60 + 30, // a C position resolves C_LEGACY, so its row moves with C's
   D: 12 * 60 + 30, // DART D (owner's direction, 2026-12-05): 12:30 ET, recorded as close_1230 (was 15:30)
 };
 
@@ -657,5 +657,7 @@ PROTECTIVE_BY_SYSTEM.ANEW = STOP_250_RULE_SET;
 // C's would have taken A's with it. A's trail is now its own value and no other A row moves.
 TRAIL_GIVEBACK_BY_SYSTEM.ANEW = 100;
 VECTOR_EXIT_BY_SYSTEM.ANEW = VECTOR_EXIT_BY_SYSTEM.C_LEGACY;
-SYSTEM_CLOSE_MINUTE.ANEW = SYSTEM_CLOSE_MINUTE.C_LEGACY;
+// DART A keeps 15:30 as its OWN literal (2026-12-07): it used to copy C_LEGACY's row, which moved
+// to 12:30 with DART C's new window. A's close is unchanged.
+SYSTEM_CLOSE_MINUTE.ANEW = 15 * 60 + 30;
 FULL_SESSION_CLOSE_DATES.ANEW = FULL_SESSION_CLOSE_DATES.C_LEGACY;
