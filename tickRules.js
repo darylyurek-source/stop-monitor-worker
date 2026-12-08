@@ -501,8 +501,8 @@ export function trailArmPlFor(system) {
 export const SYSTEM_CLOSE_MINUTE = {
   ANEW: 15 * 60 + 30,
   B: 12 * 60, // DART B (owner's direction, 2026-12-06, from the 2026-12-07 session): 12:00 ET, recorded as close_1200 (was 15:30)
-  C: 12 * 60 + 30, // DART C (owner's direction, 2026-12-07 08:39 ET, from that day's session): 12:30 ET, recorded as close_1230 (was 15:30)
-  C_LEGACY: 12 * 60 + 30, // a C position resolves C_LEGACY, so its row moves with C's
+  C: 12 * 60, // DART C (owner's direction, 2026-12-07 18:58 ET, from the 2026-12-08 session): 12:00 ET, same as B, recorded as close_1200 (was 12:30 on 2026-12-07)
+  C_LEGACY: 12 * 60, // a C position resolves C_LEGACY, so its row moves with C's
   D: 12 * 60 + 30, // DART D (owner's direction, 2026-12-05): 12:30 ET, recorded as close_1230 (was 15:30)
 };
 

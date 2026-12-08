@@ -55,7 +55,7 @@ const states = [
 // D's session close is its own from 2026-12-05 (12:30 ET, close_1230), so the tick-for-tick
 // comparison with C runs on instants inside D's session only: 10:40 and 12:29 on a normal day
 // and 12:29 on the 2026-11-27 early close. The close itself is checked on its own below.
-const times = ["2026-11-25T15:40:00.000Z", "2026-11-25T17:29:00.000Z", "2026-11-27T17:29:00.000Z"];
+const times = ["2026-11-25T15:40:00.000Z", "2026-11-25T16:59:00.000Z", "2026-11-27T16:59:00.000Z"]; // before 12:00, where C (12:00 from 2026-12-08) and D (12:30) are both open
 check("D's own session close (2026-12-05): 12:30 ET, close_1230, also on an early-close day", [R.systemCloseMinute("D"), R.closeReasonFor("D"), R.systemCloseMinute("D", 16 * 60, Date.parse("2026-11-27T15:00:00.000Z"))], [750, "close_1230", 750]);
 const strip = (v) => JSON.stringify(v, (k, x) => (k === "system" ? undefined : x));
 let n = 0, differ = 0, first = null, armBand = 0;

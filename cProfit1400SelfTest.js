@@ -18,7 +18,7 @@ import {
   trailGivebackFor, priceTrailDisabledFor, systemCloseMinute,
 } from "./tickRules.js";
 
-const NOW = "2026-11-25T17:00:00.000Z"; // 12:00 ET, inside the session
+const NOW = "2026-11-25T16:55:00.000Z"; // 11:55 ET, inside the session (C closes at 12:00 from 2026-12-08)
 const ALL_LOSS_LEVELS = Array.from({ length: 17 }, (_, i) => -100 * (i + 1));
 
 const pos = (over) => ({

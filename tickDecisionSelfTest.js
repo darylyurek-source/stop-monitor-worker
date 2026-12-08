@@ -376,9 +376,9 @@ check("the research threshold table is unchanged", [vectorExitThreshold("C"), ve
 // where they run to the shared 16:00 and record close_1600.
 const quiet = { partial_profit_taken: true, pressed_1r: true, pressed_2r: true, pressed_3r: true };
 const at = (iso, system) => decideTick({ system, position: pos(quiet), price: 100.5, nowIso: iso });
-check("session close per account: A at 15:30 with close_1530, B at 12:00 with close_1200 (2026-12-06), C at 12:30 with close_1230 (2026-12-07), D at 12:30 with close_1230 (2026-12-05)",
+check("session close per account: A at 15:30 with close_1530, B at 12:00 with close_1200 (2026-12-06), C at 12:00 with close_1200 (2026-12-07 18:58 ET), D at 12:30 with close_1230 (2026-12-05)",
   [systemCloseMinute("C"), systemCloseMinute("C_LEGACY"), systemCloseMinute("B"), systemCloseMinute("D"), systemCloseMinute("ANEW"), closeReasonFor("C"), closeReasonFor("B"), closeReasonFor("ANEW"), closeReasonFor("D")],
-  [750, 750, 720, 750, 930, "close_1230", "close_1200", "close_1530", "close_1230"]);
+  [720, 720, 720, 750, 930, "close_1200", "close_1200", "close_1530", "close_1230"]);
 // 20:29Z = 15:29 ET, 20:31Z = 15:31 ET on 2026-11-17 (EST).
 // B closes at 12:00 ET from 2026-12-06 (owner's direction): 16:59Z (11:59 ET) holds and
 // 17:01Z (12:01 ET) closes as close_1200.
@@ -388,11 +388,11 @@ check("B is still open at 11:59 and closed at 12:01 with close_1200",
 check("A is still open at 15:29 and closed at 15:31 with close_1530",
   [at("2026-11-17T20:29:00.000Z", "ANEW").action, at("2026-11-17T20:31:00.000Z", "ANEW").action, at("2026-11-17T20:31:00.000Z", "ANEW").exit_reason],
   ["hold", "exit", "close_1530"]);
-// C closes at 12:30 ET from 2026-12-07 (owner's direction): 17:29Z (12:29 ET) holds and
-// 17:31Z (12:31 ET) closes as close_1230.
-check("C is still open at 12:29 and closed at 12:31 with close_1230",
-  [at("2026-11-17T17:29:00.000Z", "C").action, at("2026-11-17T17:31:00.000Z", "C").exit_reason],
-  ["hold", "close_1230"]);
+// C closes at 12:00 ET, the same as B (owner's direction, 2026-12-07 18:58 ET, from the 12-08
+// session): 16:59Z (11:59 ET) holds and 17:01Z (12:01 ET) closes as close_1200.
+check("C is still open at 11:59 and closed at 12:01 with close_1200",
+  [at("2026-11-17T16:59:00.000Z", "C").action, at("2026-11-17T17:01:00.000Z", "C").exit_reason],
+  ["hold", "close_1200"]);
 // D closes at 12:30 ET from 2026-12-05 (owner's direction): 17:29Z (12:29 ET) holds and
 // 17:31Z (12:31 ET) closes as close_1230.
 check("D is still open at 12:29 and closed at 12:31 with close_1230",
