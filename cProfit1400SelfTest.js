@@ -46,9 +46,9 @@ check("C and C_LEGACY give back $350, thresholds 101/101", [
   protectivePolicy("C").stockThreshold, protectivePolicy("C").marketThreshold, protectivePolicy("C").buffer,
   protectivePolicy("C_LEGACY").stockThreshold, protectivePolicy("C_LEGACY").marketThreshold, protectivePolicy("C_LEGACY").buffer,
 ], [101, 101, 350, 101, 101, 350]);
-check("C still has no trail of either kind", [
+check("C's trail from 2026-12-09: $150 P&L giveback (no share-price trail)", [
   trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), priceTrailDisabledFor("C"), priceTrailDisabledFor("C_LEGACY"),
-], [null, null, true, true]);
+], [150, 150, false, false]);
 check("C keeps its hard stop and its 15:00 close", [systemStop("C"), systemCloseMinute("C")], [-1150, 900]);
 check("A keeps its own +$850 sale, +$1,000 arm and $250 giveback", [
   partialProfitPolicy("ANEW"), autoArmPolicy("ANEW"), protectivePolicy("ANEW").buffer,

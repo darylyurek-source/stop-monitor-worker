@@ -27,7 +27,10 @@ const dRow = {
   hardStop: R.systemStop(R.ruleKeyFor("D", {})), protective: R.protectivePolicy(R.ruleKeyFor("D", {})), trailGiveback: R.trailGivebackFor("D"),
   trailOff: R.priceTrailDisabledFor("D"), vecExit: R.vectorExitThreshold("D"), vecOff: R.vectorExitFullyDisabled("D"),
 };
-for (const k of Object.keys(cEff)) check(`row ${k}: D equals C`, dRow[k], cEff[k]);
+// C's P&L trail ($1,100 / $150, owner 2026-12-08 16:52 ET, from the 2026-12-09 session) is C's own;
+// D keeps no trail. Every other row must still be equal.
+for (const k of Object.keys(cEff)) if (k !== "trailGiveback" && k !== "trailOff") check(`row ${k}: D equals C`, dRow[k], cEff[k]);
+check("the trail is the one row apart: C $150 giveback from +$1,100, D none", [cEff.trailGiveback, cEff.trailOff, R.trailArmPlFor("C_LEGACY"), dRow.trailGiveback, dRow.trailOff], [150, false, 1100, null, true]);
 check("the owner's figures: +$225 / +$350 / +$1,100 at $40,000, -$1,150, 25% at +$1,400, arm +$900 with $350, Protective off, Vector Exit off, no trail",
   [dRow.press1, dRow.press2, dRow.press3, R.PRESS_SIZE_USD, dRow.hardStop, dRow.partial, dRow.autoArm, dRow.protective.buffer,
    dRow.protective.stockThreshold, dRow.protective.marketThreshold, dRow.vecExit, dRow.trailGiveback, dRow.trailOff],
@@ -58,7 +61,7 @@ const states = [
 const times = ["2026-11-25T15:40:00.000Z", "2026-11-25T16:59:00.000Z", "2026-11-27T16:59:00.000Z"]; // before 12:00, where C (12:00 from 2026-12-08) and D (12:30) are both open
 check("D's own session close (2026-12-05): 12:30 ET, close_1230, also on an early-close day", [R.systemCloseMinute("D"), R.closeReasonFor("D"), R.systemCloseMinute("D", 16 * 60, Date.parse("2026-11-27T15:00:00.000Z"))], [750, "close_1230", 750]);
 const strip = (v) => JSON.stringify(v, (k, x) => (k === "system" ? undefined : x));
-let n = 0, differ = 0, first = null, armBand = 0;
+let n = 0, differ = 0, first = null, armBand = 0, trailBand = 0;
 for (const side of ["long", "short"]) for (const st of states) for (const t of times)
   for (let dp = -14; dp <= 14; dp += 0.25) for (const conf of [null, { pending: false }, { pending: true }]) for (const vs of [null, 0, 50, 100]) {
     const position = { ...base, side, ...st };
@@ -69,10 +72,13 @@ for (const side of ["long", "short"]) for (const st of states) for (const t of t
     const cVerdict = decideTick({ ...a, system: "C" });
     const plRaw = Number(cVerdict.pl_raw);
     if (!position.protective_stop_active && Number.isFinite(plRaw) && plRaw >= 900 && plRaw < 1400) { armBand++; continue; }
+    // From 2026-12-09 C's trail switches on at +$1,100 (D has none): a tick at or above that P&L,
+    // or on a position whose peak or trail state is already there, is the other place they part.
+    if (position.price_trail_active || Number(position.peak_pl) >= 1100 || (Number.isFinite(plRaw) && plRaw >= 1100)) { trailBand++; continue; }
     const c = strip(cVerdict), d = strip(decideTick({ ...a, system: "D" }));
     n++; if (c !== d) { differ++; if (!first) first = { side, st, t, dp, conf, vs }; }
   }
-check(`behaviour: ${n} identical ticks through C and D (${armBand} skipped inside the +$900 to +$1,400 arm band, where D arms and C waits)`, { differ, first }, { differ: 0, first: null });
+check(`behaviour: ${n} identical ticks through C and D (${armBand} skipped inside the +$900 to +$1,400 arm band, where D arms and C waits; ${trailBand} skipped where C's +$1,100 trail can act)`, { differ, first }, { differ: 0, first: null });
 
 const failed = cases.filter((c) => !c.pass);
 for (const c of cases) console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}${c.pass ? "" : `\n      expected ${JSON.stringify(c.expected)}\n      actual   ${JSON.stringify(c.actual)}`}`);

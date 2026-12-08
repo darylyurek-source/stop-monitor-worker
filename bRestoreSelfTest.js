@@ -96,9 +96,9 @@ check("B's protective row is its OWN 101 / 101 / $250, never C's $350",
 check("B's protective row is 101 / 101 / 250",
   [protectivePolicy("B").stockThreshold, protectivePolicy("B").marketThreshold, protectivePolicy("B").buffer],
   [101, 101, 250]);
-check("B carries its own $300 trail (from 2026-12-07); C has none from 2026-11-24",
+check("B carries its own $300 trail (from 2026-12-07); C its own $150 (from 2026-12-09)",
   [trailGivebackFor("B"), priceTrailDisabledFor("B"), trailGivebackFor("C"), priceTrailDisabledFor("C")],
-  [300, false, null, true]);
+  [300, false, 150, false]);
 check("B's trail giveback is $300 and no price trail is disabled",
   [trailGivebackFor("B"), priceTrailDisabledFor("B")], [300, false]);
 check("B's Vector Exit is C's: threshold 101, blocks running",

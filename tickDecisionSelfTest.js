@@ -145,7 +145,11 @@ check("press 1 sizing and cost", [t2.shares_added, t2.patch.tcb, t2.shares_after
 const sameAsC = (position, price, extra) => {
   const c = tick("C", position, price, { halted: false, ...(extra || {}) });
   const d = tick("D", position, price, { halted: false, ...(extra || {}) });
-  return JSON.stringify({ ...c, system: null }) === JSON.stringify({ ...d, system: null });
+  // From 2026-12-09 C has a $1,100 / $150 P&L trail and D has none, so the trail's own state
+  // writes are the one thing set aside; every other field must still be identical.
+  const strip = (v) => JSON.parse(JSON.stringify({ ...v, system: null }, (k, x) => (k === "price_trail_active" || k === "price_trail_activated_time" ? undefined : x)));
+  const clean = (v) => { const o = strip(v); if (Array.isArray(o.prior_patches)) o.prior_patches = o.prior_patches.filter((p) => p && Object.keys(p).length); return o; };
+  return JSON.stringify(clean(c)) === JSON.stringify(clean(d));
 };
 const t3 = tick("D", pos(), 101.125, { halted: false });
 check("D presses Press 1 at +$225, $40,000", [t3.action, t3.event, t3.pl_raw, t3.press_size_usd, t3.press_level, t3.shares_added, t3.shares_after, t3.patch.tcb, t3.commission_fees], ["press", "press1", 225, 40000, "1R", 395, 595, 59944.38, 5.45]);
@@ -233,7 +237,7 @@ const cNoTrail = (over) => pos({ pressed_1r: true, pressed_2r: true, pressed_3r:
 const t10 = tick("C", cNoTrail(), 103, { halted: false });
 const t10b = tick("C", cNoTrail({ peak_pl: 600 }), 102.45, { halted: false });
 check("C has no trail: +$600 then +$490 holds, and no trail is ever armed", [t10.action, (t10.prior_patches || []).some((p) => p && p.price_trail_active === true), t10b.action, t10b.event ?? null], ["hold", false, "hold", "hold"]);
-check("C and C_LEGACY have no giveback row; A still has $100", [trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), trailGivebackFor("ANEW")], [null, null, 100]);
+check("C and C_LEGACY carry the $150 giveback (from 2026-12-09); A still has $100", [trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), trailGivebackFor("ANEW")], [150, 150, 100]);
 // Arming: +$500 of peak P&L starts nothing on C.
 const t10d = tick("C", cNoTrail({ peak_pl: 499 }), 102.49, { halted: false });
 const t10e = tick("C", cNoTrail({ peak_pl: 500 }), 102.5, { halted: false });
@@ -260,7 +264,16 @@ const bArmAt = tick("B", pos({ peak_pl: 400 }), 101.5, { halted: false });
 check("B's trail switches on at exactly +$400 and not at +$390", [trailArmPlFor("B"), (bArmLow.prior_patches || []).some((p) => p && p.price_trail_active === true), (bArmAt.prior_patches || []).filter((p) => p && p.price_trail_active === true)], [400, false, [{ price_trail_active: true, price_trail_activated_time: NOW }]]);
 const aArm400 = tick("ANEW", pos({ peak_pl: 400 }), 101.5, { halted: false });
 check("A still switches its trail on at +$500, not +$400", [trailArmPlFor("ANEW"), (aArm400.prior_patches || []).some((p) => p && p.price_trail_active === true)], [500, false]);
-check("the giveback rows: A $100, B $300 (from 2026-12-07); C, C_LEGACY and D (from 2026-11-26) have none", [trailGivebackFor("ANEW"), trailGivebackFor("B"), trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), trailGivebackFor("D")], [100, 300, null, null, null]);
+check("the giveback rows: A $100, B $300 (from 2026-12-07), C and C_LEGACY $150 (from 2026-12-09); D has none", [trailGivebackFor("ANEW"), trailGivebackFor("B"), trailGivebackFor("C"), trailGivebackFor("C_LEGACY"), trailGivebackFor("D")], [100, 300, 150, 150, null]);
+// DART C's P&L trail (owner, 2026-12-08 16:52 ET, from the 2026-12-09 session): switches on at
+// +$1,100 of position P&L, closes on the first print at or below the highest P&L since minus $150.
+const c11a = tick("C", cNoTrail({ peak_pl: 1090 }), 105.45, { halted: false });
+const c11b = tick("C", cNoTrail({ peak_pl: 1090 }), 105.5, { halted: false });
+check("C's trail switches on at exactly +$1,100 and not at +$1,090", [trailArmPlFor("C"), trailArmPlFor("C_LEGACY"), (c11a.prior_patches || []).some((p) => p && p.price_trail_active === true), (c11b.prior_patches || []).some((p) => p && p.price_trail_active === true)], [1100, 1100, false, true]);
+const c11c = tick("C", cNoTrail({ price_trail_active: true, peak_pl: 1300 }), 105.8, { halted: false });
+const c11d = tick("C", cNoTrail({ price_trail_active: true, peak_pl: 1300 }), 105.75, { halted: false });
+check("C armed at a +$1,300 high holds at +$1,160 and exits at +$1,150 ($150 giveback)", [c11c.action, c11c.pl_raw, c11d.action, c11d.event, c11d.pl_raw], ["hold", 1160, "exit", "price_trail_stop", 1150]);
+check("D still has no trail: no arming at +$1,100", [(tick("D", cNoTrail({ peak_pl: 1090 }), 105.5, { halted: false }).prior_patches || []).some((p) => p && p.price_trail_active === true)], [false]);
 
 // --- 11. PRESS 3 PRECEDENCE --------------------------------------------------
 // 400 sh at $102.75 -> P&L $1,100, sized $40,000 at that price -> 389 shares.
@@ -347,11 +360,11 @@ check("giveback after the automatic arm: A and B $250, C, C_LEGACY and D (C repl
 // Every row D resolves must equal C's EFFECTIVE row: C's own name for the presses, Profit
 // Protection and the automatic arm, and C_LEGACY (where every C position resolves through
 // ruleKeyFor) for the hard stop, the Protective Stop, the trail and the session close.
-check("D's every row equals C's effective row, field for field — the arm row (D's own +$900 from 2026-12-02) and the session close (D's own 12:30 from 2026-12-05) excepted",
+check("D's every row equals C's effective row, field for field — the arm row (D's own +$900 from 2026-12-02), the session close (D's own 12:30 from 2026-12-05) and the trail (C's own $1,100 / $150 from 2026-12-09) excepted",
   [press1Threshold("D"), press2Threshold("D"), press3Threshold("D"), pressPlan("D"), partialProfitPolicy("D"),
-   systemStop("D"), protectivePolicy("D").stockThreshold, protectivePolicy("D").marketThreshold, protectivePolicy("D").buffer, trailGivebackFor("D"), vectorExitThreshold("D")],
+   systemStop("D"), protectivePolicy("D").stockThreshold, protectivePolicy("D").marketThreshold, protectivePolicy("D").buffer, vectorExitThreshold("D")],
   [press1Threshold("C"), press2Threshold("C"), press3Threshold("C"), pressPlan("C"), partialProfitPolicy("C"),
-   systemStop("C_LEGACY"), protectivePolicy("C_LEGACY").stockThreshold, protectivePolicy("C_LEGACY").marketThreshold, protectivePolicy("C_LEGACY").buffer, trailGivebackFor("C_LEGACY"), vectorExitThreshold("C_LEGACY")]);
+   systemStop("C_LEGACY"), protectivePolicy("C_LEGACY").stockThreshold, protectivePolicy("C_LEGACY").marketThreshold, protectivePolicy("C_LEGACY").buffer, vectorExitThreshold("C_LEGACY")]);
 check("D's automatic arm is its own from 2026-12-02: +$900, while C's stays +$1,400", [autoArmPolicy("D"), autoArmPolicy("C")], [900, 1400]);
 // THE SESSION CLOSE IS THE SAME FOR BOTH AGAIN (restored 2026-12-01): D's 2026-11-27 move to the
 // official 16:00 is undone, so D closes at 15:30 and records close_1530 exactly as C does.
@@ -359,7 +372,7 @@ check("D's automatic arm is its own from 2026-12-02: +$900, while C's stays +$1,
 const armC = tick("C", pos({ partial_profit_taken: true }), 107, { halted: false });
 const armD = tick("D", pos({ partial_profit_taken: true }), 107, { halted: false });
 check("C and D decide a +$1,400 tick identically: same action, same state writes",
-  [armD.action === armC.action, (armD.prior_patches || []).length, JSON.stringify(armC.prior_patches) === JSON.stringify(armD.prior_patches), (armD.prior_patches || [])[0]?.protective_high_water_pl],
+  [armD.action === armC.action, (armD.prior_patches || []).length, JSON.stringify((armC.prior_patches || []).filter((p) => !("price_trail_active" in p))) === JSON.stringify(armD.prior_patches), (armD.prior_patches || [])[0]?.protective_high_water_pl],
   [true, 1, true, 1400]);
 // A is untouched: still +$200 at a fixed $40,000, three rungs.
 const pA = tick("ANEW", pos(), 101.25, { halted: false });

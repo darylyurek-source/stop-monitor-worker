@@ -460,7 +460,11 @@ export const C_TRAIL_GIVEBACK_USD = 100;
 // DART D (2026-11-26, the C replica): D's $100 giveback row is removed, exactly as C's was.
 // DART B (owner's direction, 2026-12-07 08:29 ET, from that day's session): B's trail giveback is
 // $300 (was $100); it still switches on at +$400 (TRAIL_ARM_BY_SYSTEM). A, C and D unchanged.
-export const TRAIL_GIVEBACK_BY_SYSTEM = { B: 300 };
+// DART C (owner's direction, 2026-12-08 16:52 ET, from the 2026-12-09 session): C has a P&L trail
+// again: it switches on at +$1,100 of position P&L (TRAIL_ARM_BY_SYSTEM) and closes on the first
+// print at or below the highest P&L since then minus $150. A C position resolves C_LEGACY, so both
+// keys carry it. D unchanged (no trail). A and B unchanged.
+export const TRAIL_GIVEBACK_BY_SYSTEM = { B: 300, C: 150, C_LEGACY: 150 };
 
 // The giveback (USD) a system's trail enforces, or null when it has the price trail.
 export function trailGivebackFor(system) {
@@ -472,7 +476,8 @@ export function trailGivebackFor(system) {
 // position P&L instead of the shared +$500. It is B's own row, the same way its giveback is
 // its own row — A and D still switch on at +$500 (C_TRAIL_ARM_PL), and C has no $100 stop at
 // all. Nothing else about B changes. Mirrors Base44's shared/priceTrailingStop.ts.
-export const TRAIL_ARM_BY_SYSTEM = { B: 400 };
+// DART C (owner, 2026-12-08 16:52 ET, from the 2026-12-09 session): C's trail switches on at +$1,100.
+export const TRAIL_ARM_BY_SYSTEM = { B: 400, C: 1100, C_LEGACY: 1100 };
 
 // The P&L level at which a system's $100 trail switches on: its own row, otherwise the
 // shared +$500.
@@ -585,7 +590,9 @@ export function vectorExitThreshold(system) {
 // old trail could still breach. Both checks are ROWS, so the removal holds for a position
 // opened before this change as well as after it.
 // DART D (2026-11-26, the C replica): D has no trail of any kind, exactly as C.
-export const NO_PRICE_TRAIL_SYSTEMS = ["C", "C_LEGACY", "D"];
+// DART C (2026-12-08 16:52 ET, from the 2026-12-09 session): C and C_LEGACY leave this list; C's
+// trail is its $1,100 / $150 P&L giveback rows above, never the share-price percentage trail.
+export const NO_PRICE_TRAIL_SYSTEMS = ["D"];
 export function priceTrailDisabledFor(system) {
   return NO_PRICE_TRAIL_SYSTEMS.includes(String(system ?? "").trim().toUpperCase());
 }
