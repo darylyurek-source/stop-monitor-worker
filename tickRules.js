@@ -239,7 +239,9 @@ export function ruleKeyFor(system, position) {
 // D's own row.
 // DART B (owner's direction, 2026-12-06, from the 2026-12-07 session): B's Hard Loss Stop is
 // -$1,400 (was -$400), with its 10:29-12:00 window. A, C and D are unchanged.
-export const SYSTEM_HARD_STOP = { ANEW: -400, B: -1400, C: -1150, C_LEGACY: -1150, D: -1150 };
+// DART B (owner's direction, 2026-12-10 04:32 ET, from that day's session): B's Hard Loss Stop is
+// -$900 (was -$1,400). A, C and D are unchanged.
+export const SYSTEM_HARD_STOP = { ANEW: -400, B: -900, C: -1150, C_LEGACY: -1150, D: -1150 };
 
 export function systemStop(system) {
   const v = SYSTEM_HARD_STOP[String(system ?? "").trim().toUpperCase()];

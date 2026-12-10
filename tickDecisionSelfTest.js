@@ -49,7 +49,7 @@ function check(name, actual, expected) {
 
 // --- RULE TABLE MIRROR ---------------------------------------------------------
 check("Press 1 per system: A, B and C_LEGACY at +$200, C and D (C replica, 2026-11-26) at +$225, an unlisted key at +$200", [press1Threshold("ANEW"), press1Threshold("B"), press1Threshold("C"), press1Threshold("C_LEGACY"), press1Threshold("D"), press1Threshold("A")], [200, 200, 225, 200, 225, 200]);
-check("hard stop per system: A -$400, B -$1,400 (owner, 2026-12-06), C -$1,150 (C's own move 2026-11-24; A kept -$400), D -$1,150 (C replica, 2026-11-26)", [systemStop("ANEW"), systemStop("B"), systemStop("C"), systemStop("D")], [-400, -1400, -1150, -1150]);
+check("hard stop per system: A -$400, B -$900 (owner, 2026-12-10), C -$1,150 (C's own move 2026-11-24; A kept -$400), D -$1,150 (C replica, 2026-11-26)", [systemStop("ANEW"), systemStop("B"), systemStop("C"), systemStop("D")], [-400, -900, -1150, -1150]);
 // C's cutover was CANCELLED, so EVERY C position — whatever its entry time, and a row
 // with none — resolves to C_LEGACY, whose hard stop is -$1,150 from 2026-11-24 (the owner's
 // rule); the "C" alias carries the same number.
@@ -88,8 +88,8 @@ check("A closes at -$400 (C's stop, from 2026-11-18)", [tick("ANEW", deep(), 98)
 check("A holds just above -$400", [tick("ANEW", deep(), 98.05).action], ["hold"]);
 check("A and C no longer share a stop: A closes at $98.00, C holds", [tick("ANEW", deep(), 98).action, tick("C", deep(), 98).action], ["exit", "hold"]);
 check("A no longer closes at -$1,200 or -$200", [tick("ANEW", deep(), 94).action, tick("ANEW", deep(), 99).action, tick("ANEW", deep(), 99.5).action], ["exit", "hold", "hold"]);
-check("B closes at its own -$1,400 (owner, 2026-12-06)", [tick("B", deep(), 93).event, tick("B", deep(), 93).gross_pl], ["realtime_stop_close", -1400]);
-check("B holds just above -$1,400 ($93.01), and no longer closes at the old -$400 or at -$1,200", [tick("B", deep(), 93.01).action, tick("B", deep(), 98).action, tick("B", deep(), 94).action], ["hold", "hold", "hold"]);
+check("B closes at its own -$900 (owner, 2026-12-10)", [tick("B", deep(), 95.5).event, tick("B", deep(), 95.5).gross_pl], ["realtime_stop_close", -900]);
+check("B holds just above -$900 ($95.51), and no longer closes at the old -$400; a -$1,400 print closes too", [tick("B", deep(), 95.51).action, tick("B", deep(), 98).action, tick("B", deep(), 93).event], ["hold", "hold", "realtime_stop_close"]);
 check("C closes at -$1,150 (owner's rule, 2026-11-24)", [tick("C", deep(), 94.25).event, tick("C", deep(), 94.25).gross_pl], ["realtime_stop_close", -1150]);
 check("C holds just above -$1,150 ($94.26 is -$1,148)", [tick("C", deep(), 94.26).action], ["hold"]);
 check("C holds at the old -$400 that used to close it", [tick("C", deep(), 98).action, tick("C", deep(), 98.05).action], ["hold", "hold"]);
@@ -116,7 +116,7 @@ check("the arming print writes nothing to the trade", [armTick.exit_price ?? nul
 const fireTick = tick("B", deep(), 93, { hardStopConfirm: confirmed });
 check("the second print through the level CLOSES it, at the same numbers", [fireTick.action, fireTick.event, fireTick.exit_price, fireTick.gross_pl, fireTick.net_pl], ["exit", "realtime_stop_close", 93, -1400, t1.net_pl]);
 check("a confirming print deeper through the level closes it too", [tick("B", deep(), 92.5, { hardStopConfirm: confirmed }).action, tick("B", deep(), 92.5, { hardStopConfirm: confirmed }).gross_pl], ["exit", -1500]);
-check("a price back above the level holds and writes no exit", [tick("B", deep(), 93.05, { hardStopConfirm: confirmed }).action, tick("B", deep(), 93.05, { hardStopConfirm: confirmed }).exit_price ?? null], ["hold", null]);
+check("a price back above the level holds and writes no exit", [tick("B", deep(), 95.55, { hardStopConfirm: confirmed }).action, tick("B", deep(), 95.55, { hardStopConfirm: confirmed }).exit_price ?? null], ["hold", null]);
 check("without confirmation one print still exits (replay and sweeps unchanged)", tick("B", deep(), 93).action, "exit");
 check("the confirmation covers every account's own stop", [tick("ANEW", deep(), 94, { hardStopConfirm: arming }).action, tick("C", deep(), 94, { hardStopConfirm: arming }).action, tick("D", deep(), 94, { hardStopConfirm: arming }).action], ["pending_confirm", "pending_confirm", "pending_confirm"]);
 

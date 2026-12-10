@@ -84,7 +84,7 @@ check("A keeps +$200 / +$400 / +$1,100; D carries C's +$225 / +$350 / +$1,100 (C
   [200, 400, 1100, 225, 350, 1100]);
 // The dependency A used to carry: a key with no row of its own reads the shared +$200.
 check("an unlisted key falls back to the shared +$200, never C's +$225", press1Threshold("A"), 200);
-check("B's hard loss stop is its own -$1,400 (owner, 2026-12-06); C carries -$1,150", [systemStop("B"), systemStop("C")], [-1400, -1150]);
+check("B's hard loss stop is its own -$900 (owner, 2026-12-10); C carries -$1,150", [systemStop("B"), systemStop("C")], [-900, -1150]);
 check("A keeps -$400, C carries -$1,150, D carries C's -$1,150 (C replica, 2026-11-26)", [systemStop("ANEW"), systemStop("C"), systemStop("D")], [-400, -1150, -1150]);
 check("B sells 25% once at +$850; C's own sale waits for +$1,400 from 2026-11-25",
   [partialProfitPolicy("B"), partialProfitPolicy("C")],
@@ -148,15 +148,15 @@ check("B holds just under its +$950 Press 3 and presses at +$950",
   [tick("B", rung3, (40000 + 949.5) / 400, { vectorScore: 5 }).event, tick("B", rung3, (40000 + 950.5) / 400, { vectorScore: 5 }).event],
   ["hold", "press3"]);
 
-// 200 sh at $100.00 (tcb $20,000): $93.00 is exactly -$1,400, and $93.01 is -$1,398.
-// B's stop moved from -$400 to -$1,400 on the owner's direction (2026-12-06).
-check("B's hard loss stop closes at -$1,400 (200 sh, $20,000 basis, $93.00)",
-  [tick("B", pos(), 93.0, { vectorScore: 5 }).action,
-   tick("B", pos(), 93.0, { vectorScore: 5 }).event,
-   tick("B", pos(), 93.0, { vectorScore: 5 }).gross_pl],
-  ["exit", "realtime_stop_close", -1400]);
-check("B holds at $93.01 (-$1,398) and at the old -$400 ($98.00)",
-  [tick("B", pos(), 93.01, { vectorScore: 5 }).action, tick("B", pos(), 98.0, { vectorScore: 5 }).action],
+// 200 sh at $100.00 (tcb $20,000): $95.50 is exactly -$900, and $95.51 is -$898.
+// B's stop moved from -$1,400 to -$900 on the owner's direction (2026-12-10).
+check("B's hard loss stop closes at -$900 (200 sh, $20,000 basis, $95.50)",
+  [tick("B", pos(), 95.5, { vectorScore: 5 }).action,
+   tick("B", pos(), 95.5, { vectorScore: 5 }).event,
+   tick("B", pos(), 95.5, { vectorScore: 5 }).gross_pl],
+  ["exit", "realtime_stop_close", -900]);
+check("B holds at $95.51 (-$898) and at the old -$400 ($98.00)",
+  [tick("B", pos(), 95.51, { vectorScore: 5 }).action, tick("B", pos(), 98.0, { vectorScore: 5 }).action],
   ["hold", "hold"]);
 check("B holds at $98.01", tick("B", pos(), 98.01, { vectorScore: 5 }).action, "hold");
 
