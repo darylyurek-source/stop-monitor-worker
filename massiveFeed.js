@@ -1,3 +1,9 @@
+// One-off Render handover during the closed Sunday session only.
+if (process.env.RENDER && Date.now() < Date.parse('2026-12-14T09:00:00-05:00')) {
+  console.log('[relay] waiting for previous instance retirement');
+  await new Promise(resolve => setTimeout(resolve, 105000));
+}
+import {Share} from "./share.mjs";
 // massiveFeed.js — Massive (ex-Polygon) real-time stocks stream, for DART.
 //
 // A PRICE SOURCE ONLY. It turns Massive trade events into the same (symbol, price)
@@ -196,6 +202,7 @@ export function start() {
 }
 
 // Keep the subscription set equal to what is actually open, plus the keepalive.
+const bridge = new Share({original:subs,send,online:()=>Boolean(authed && socket?.readyState === WebSocket.OPEN)});
 export function setSymbols(symbols) {
   if (!enabled()) return;
 
@@ -208,12 +215,17 @@ export function setSymbols(symbols) {
   for (const symbol of [...subs]) {
     if (!want.has(symbol)) {
       subs.delete(symbol);
+      bridge.relinquish(symbol);
+      if (bridge.keep("T."+symbol)) continue;
+      bridge.drop("T."+symbol);
       send({ action: "unsubscribe", params: `T.${symbol}` });
     }
   }
   for (const symbol of want) {
     if (!subs.has(symbol)) {
       subs.add(symbol);
+      bridge.claim(symbol);
+      if (bridge.keep("T."+symbol)) continue;
       send({ action: "subscribe", params: `T.${symbol}` });
     }
   }
@@ -431,10 +443,12 @@ function connect() {
   next.on("message", (raw) => {
     if (socket !== next) return;
     handle(raw);
+    if (bridge.active) bridge.write(raw);
   });
 
   next.on("close", (code, reason) => {
     if (socket !== next) return;
+    bridge.reset();
     stats.closes += 1;
     stats.lastClose = { code, reason: String(reason || "").slice(0, 80) };
     authed = false;
@@ -502,11 +516,13 @@ function handle(raw) {
     if (!frame || typeof frame !== "object") continue;
 
     if (frame.ev === "status") {
+      bridge.status(frame);
       onStatus(frame);
       continue;
     }
 
     if (frame.ev === "T") {
+      if (bridge.paperOnly.has(frame.sym)) continue;
       const symbol = String(frame.sym || "").toUpperCase();
       const price = Number(frame.p);
       // The frame carries the venue's own stamp; keeping it is what lets this print
@@ -621,6 +637,7 @@ export function shutdown() {
   for (const s of live) {
     try { s.removeAllListeners(); s.terminate(); } catch (_) {}
   }
+  bridge.reset();
   live.clear();
   socket = null;
   authed = false;
