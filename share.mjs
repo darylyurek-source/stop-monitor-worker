@@ -12,7 +12,7 @@ export class Share {
  join(){
   const s=net.connect({host:this.host,port:Number(process.env.DART_RELAY_PORT||9843)});
   this.client=s;
-  let buf='',nonce,id;
+  let buf='',nonce,id,extended=false;
   s.setKeepAlive(true,10000);
   s.on('connect',()=>console.log('[relay] private transport connected'));
   s.on('error',()=>s.destroy());
@@ -28,7 +28,7 @@ export class Share {
   });
   s.on('data',b=>{
    buf+=b.toString();
-   if(buf.length>4096)return s.destroy();
+   if(buf.length>5016)return s.destroy();
    while(buf.includes('\n')){
     const cut=buf.indexOf('\n'),line=buf.slice(0,cut);buf=buf.slice(cut+1);
     if(!nonce){
@@ -40,18 +40,27 @@ export class Share {
      if(!/^[a-f0-9]{64}$/.test(id)||line!==id+' '+this.sign('pair'+nonce+id))return s.destroy();
      continue;
     }
-    if(this.active||!this.online())return s.destroy();
+    if(extended||!this.online())return s.destroy();
+    const extending=Boolean(this.active);
     const [mac,...parts]=line.split(' '),symbols=parts.join(' ').split(',');
-    if(parts.length===1 && parts[0]==='probe' && mac===this.sign('list'+id+'probe')){
+    if(!extending && parts.length===1 && parts[0]==='probe' && mac===this.sign('list'+id+'probe')){
      s.end(this.sign('online'+id)+'\n');return;
     }
-    if(!/^[a-f0-9]{64}$/.test(mac)||!timingSafeEqual(Buffer.from(mac),Buffer.from(this.sign('list'+id+symbols.join(','))))||
+    if(!/^[a-f0-9]{64}$/.test(mac)||!timingSafeEqual(Buffer.from(mac),Buffer.from(this.sign((extending?'afternoon':'list')+id+symbols.join(','))))||
        symbols.length!==150||new Set(symbols).size!==150||symbols.some(x=>!/^[A-Z0-9.\-]{1,32}$/.test(x)))return s.destroy();
+    if(extending)extended=true;
+    else {
     this.active=true;console.log('[relay] authenticated paper subscriber');
     this.pulse=setInterval(()=>this.write('[]'),2000);
+    }
     const known=[],request=[];
     for(const symbol of symbols)for(const kind of ['T','Q']){
-     const c=kind+'.'+symbol;this.extra.add(c);
+     const c=kind+'.'+symbol;
+     if(this.extra.has(c)){
+      if(this.confirmed.has(c))known.push(c);
+      continue;
+     }
+     this.extra.add(c);
      if(kind==='T'&&!this.original.has(symbol))this.paperOnly.add(symbol);
      if(kind==='T'&&this.original.has(symbol)&&this.confirmed.has(c))known.push(c);
      else request.push(c);
