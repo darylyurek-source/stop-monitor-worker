@@ -28,7 +28,7 @@ export class Share {
   });
   s.on('data',b=>{
    buf+=b.toString();
-   if(buf.length>5016)return s.destroy();
+   if(buf.length>9966)return s.destroy();
    while(buf.includes('\n')){
     const cut=buf.indexOf('\n'),line=buf.slice(0,cut);buf=buf.slice(cut+1);
     if(!nonce){
@@ -47,7 +47,7 @@ export class Share {
      s.end(this.sign('online'+id)+'\n');return;
     }
     if(!/^[a-f0-9]{64}$/.test(mac)||!timingSafeEqual(Buffer.from(mac),Buffer.from(this.sign((extending?'afternoon':'list')+id+symbols.join(','))))||
-       symbols.length!==150||new Set(symbols).size!==150||symbols.some(x=>!/^[A-Z0-9.\-]{1,32}$/.test(x)))return s.destroy();
+       symbols.length<150||symbols.length>(extending?150:300)||new Set(symbols).size!==symbols.length||symbols.some(x=>!/^[A-Z0-9.\-]{1,32}$/.test(x)))return s.destroy();
     if(extending)extended=true;
     else {
     this.active=true;console.log('[relay] authenticated paper subscriber');
